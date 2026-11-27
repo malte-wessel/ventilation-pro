@@ -15,7 +15,6 @@ from .model import (
     MIN_DELTA,
     MIN_START,
     MIN_TARGET,
-    PAIR_SKEW,
     RH_HIGH,
     SEED_REBOUND,
     Climate,
@@ -40,10 +39,7 @@ _MIN_MINUTES = MIN_AIRING.total_seconds() / 60
 
 
 def _is_fresh(temperature: Reading, humidity: Reading, now: datetime) -> bool:
-    return (
-        abs(temperature.at - humidity.at) <= PAIR_SKEW
-        and now - min(temperature.at, humidity.at) <= MAX_AGE
-    )
+    return now - max(temperature.at, humidity.at) <= MAX_AGE
 
 
 def measure(inputs: Inputs, now: datetime) -> Climate | None:

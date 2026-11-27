@@ -82,11 +82,15 @@ def test_a_quiet_room_keeps_its_last_values_but_they_are_not_fresh() -> None:
     assert climate is not None
     assert climate.humidity == 50.0
     assert not climate.fresh
-    # temperature and humidity reported too far apart
-    apart = Pair(Reading(21.0, at(-8)), Reading(50.0, at(-1)))
-    climate = measure(replace(air(0), pairs=(apart,)), at(0))
+
+
+def test_a_value_that_did_not_change_is_as_fresh_as_its_sensor() -> None:
+    # Sensors report changes only: the temperature stood still while the humidity kept moving.
+    steady = Pair(Reading(21.0, at(-45)), Reading(50.0, at(-1)))
+    climate = measure(replace(air(0), pairs=(steady,)), at(0))
     assert climate is not None
-    assert not climate.fresh
+    assert climate.fresh
+    assert climate.at == at(-1)
 
 
 # --- windows closed ---------------------------------------------------------------------------

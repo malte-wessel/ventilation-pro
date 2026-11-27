@@ -1,0 +1,372 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ventilation Pro",
+        "description": "Einstellungen für das ganze Haus. Die Räume kommen danach über „Raum hinzufügen“ auf der Seite der Integration dazu.",
+        "data": {
+          "outdoor_temperature": "Außentemperatur",
+          "outdoor_humidity": "Außenfeuchte"
+        },
+        "data_description": {
+          "outdoor_temperature": "Ein Sensor im Schatten. Lüftdauer und geschätzte Scheibentemperatur hängen davon ab.",
+          "outdoor_humidity": "Relative Feuchte draußen. Lüften hilft nur, solange die Außenluft weniger Wasser enthält als die Raumluft."
+        },
+        "sections": {
+          "thresholds": {
+            "name": "Schwellen",
+            "data": {
+              "rh_trigger": "Lüften ab",
+              "rh_target": "Genug gelüftet bei",
+              "delta_min": "Mindest-Feuchteüberschuss",
+              "dew_margin": "Abstand zum Taupunkt"
+            },
+            "data_description": {
+              "rh_trigger": "Relative Feuchte, ab der ein Raum gelüftet werden soll.",
+              "rh_target": "Relative Feuchte, die das Lüften erreichen soll. Muss unter der Schwelle liegen.",
+              "delta_min": "Ein Raum ist nur fällig, solange seine Luft mindestens so viel mehr Wasser enthält als die Außenluft – sonst bringt Lüften nichts.",
+              "dew_margin": "Das Lüften soll außerdem den Taupunkt so weit unter die kälteste Scheibe bringen."
+            }
+          },
+          "limits": {
+            "name": "Längste Lüftdauer",
+            "data": {
+              "below_0": "Unter 0 °C",
+              "below_5": "Unter 5 °C",
+              "below_10": "Unter 10 °C",
+              "above_10": "Ab 10 °C",
+              "open_threshold": "Kein Countdown ab",
+              "max_drop": "Tolerierte Abkühlung"
+            },
+            "data_description": {
+              "open_threshold": "Ab dieser Außentemperatur ist ein offenes Fenster einfach „offen“: kein Countdown, kein „Schließen“.",
+              "max_drop": "Sobald ein Raum gelernt hat, wie schnell er auskühlt, endet das Lüften, bevor er mehr als das verliert. Die Zeiten oben werden dadurch nie länger."
+            }
+          }
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Ventilation Pro ist bereits eingerichtet."
+    },
+    "error": {
+      "target_not_below_trigger": "„Genug gelüftet bei“ muss unter „Lüften ab“ liegen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Haus-Einstellungen",
+        "data": {
+          "outdoor_temperature": "Außentemperatur",
+          "outdoor_humidity": "Außenfeuchte"
+        },
+        "data_description": {
+          "outdoor_temperature": "Ein Sensor im Schatten. Lüftdauer und geschätzte Scheibentemperatur hängen davon ab.",
+          "outdoor_humidity": "Relative Feuchte draußen. Lüften hilft nur, solange die Außenluft weniger Wasser enthält als die Raumluft."
+        },
+        "sections": {
+          "thresholds": {
+            "name": "Schwellen",
+            "data": {
+              "rh_trigger": "Lüften ab",
+              "rh_target": "Genug gelüftet bei",
+              "delta_min": "Mindest-Feuchteüberschuss",
+              "dew_margin": "Abstand zum Taupunkt"
+            },
+            "data_description": {
+              "rh_trigger": "Relative Feuchte, ab der ein Raum gelüftet werden soll.",
+              "rh_target": "Relative Feuchte, die das Lüften erreichen soll. Muss unter der Schwelle liegen.",
+              "delta_min": "Ein Raum ist nur fällig, solange seine Luft mindestens so viel mehr Wasser enthält als die Außenluft – sonst bringt Lüften nichts.",
+              "dew_margin": "Das Lüften soll außerdem den Taupunkt so weit unter die kälteste Scheibe bringen."
+            }
+          },
+          "limits": {
+            "name": "Längste Lüftdauer",
+            "data": {
+              "below_0": "Unter 0 °C",
+              "below_5": "Unter 5 °C",
+              "below_10": "Unter 10 °C",
+              "above_10": "Ab 10 °C",
+              "open_threshold": "Kein Countdown ab",
+              "max_drop": "Tolerierte Abkühlung"
+            },
+            "data_description": {
+              "open_threshold": "Ab dieser Außentemperatur ist ein offenes Fenster einfach „offen“: kein Countdown, kein „Schließen“.",
+              "max_drop": "Sobald ein Raum gelernt hat, wie schnell er auskühlt, endet das Lüften, bevor er mehr als das verliert. Die Zeiten oben werden dadurch nie länger."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "target_not_below_trigger": "„Genug gelüftet bei“ muss unter „Lüften ab“ liegen."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Raum",
+      "initiate_flow": {
+        "user": "Raum hinzufügen",
+        "reconfigure": "Raum ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Raum hinzufügen",
+          "data": {
+            "name": "Name",
+            "humidity_sensors": "Feuchtesensoren",
+            "contacts": "Fenster und Türen",
+            "position_contact": "Kontakt, der „gekippt“ kennt",
+            "room_temperature": "Raumtemperatur",
+            "glass_factor": "Glas-Faktor"
+          },
+          "data_description": {
+            "name": "Leer: der Bereich des ersten Feuchtesensors.",
+            "humidity_sensors": "Einer oder mehrere. Die feuchteste Stelle zählt. Der nächste Schritt fragt nach dem Temperatursensor an derselben Stelle.",
+            "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
+            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
+            "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
+            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben."
+          }
+        },
+        "reconfigure": {
+          "title": "Raum ändern",
+          "data": {
+            "name": "Name",
+            "humidity_sensors": "Feuchtesensoren",
+            "contacts": "Fenster und Türen",
+            "position_contact": "Kontakt, der „gekippt“ kennt",
+            "room_temperature": "Raumtemperatur",
+            "glass_factor": "Glas-Faktor"
+          },
+          "data_description": {
+            "name": "Leer: der Bereich des ersten Feuchtesensors.",
+            "humidity_sensors": "Einer oder mehrere. Die feuchteste Stelle zählt. Der nächste Schritt fragt nach dem Temperatursensor an derselben Stelle.",
+            "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
+            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
+            "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
+            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben."
+          }
+        },
+        "details": {
+          "title": "Sensoren und Kontakte",
+          "description": "Zu jedem Feuchtesensor der Temperatursensor an derselben Stelle – meist dasselbe Gerät. Kontakte von Türen markieren, durch die man geht: Eine Tür zählt erst nach fünf Minuten als Lüften.",
+          "data": {
+            "temperature_1": "Temperatur bei {temperature_1}",
+            "temperature_2": "Temperatur bei {temperature_2}",
+            "temperature_3": "Temperatur bei {temperature_3}",
+            "temperature_4": "Temperatur bei {temperature_4}",
+            "temperature_5": "Temperatur bei {temperature_5}",
+            "temperature_6": "Temperatur bei {temperature_6}",
+            "door_1": "{door_1} ist eine Tür",
+            "door_2": "{door_2} ist eine Tür",
+            "door_3": "{door_3} ist eine Tür",
+            "door_4": "{door_4} ist eine Tür",
+            "door_5": "{door_5} ist eine Tür",
+            "door_6": "{door_6} ist eine Tür",
+            "door_7": "{door_7} ist eine Tür",
+            "door_8": "{door_8} ist eine Tür"
+          }
+        },
+        "learning": {
+          "title": "Kontakte geändert",
+          "description": "Der Raum hat seinen Luftwechsel mit den bisherigen Fenstern und Türen gelernt.",
+          "data": {
+            "keep_learning": "Gelerntes behalten"
+          },
+          "data_description": {
+            "keep_learning": "Aus: Der Raum fängt neu an und lernt wieder aus dem Verlauf des Recorders."
+          }
+        }
+      },
+      "error": {
+        "no_humidity_sensor": "Mindestens einen Feuchtesensor wählen.",
+        "too_many_sensors": "Höchstens 6 Feuchtesensoren pro Raum.",
+        "too_many_contacts": "Höchstens 8 Kontakte pro Raum."
+      },
+      "abort": {
+        "reconfigure_successful": "Der Raum wurde geändert."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "Kondensationsrisiko"
+      }
+    },
+    "sensor": {
+      "ventilation": {
+        "state": {
+          "idle": "Kein Lüften nötig",
+          "due": "Lüften empfohlen",
+          "airing": "Lüftet",
+          "close": "Schließen",
+          "open": "Fenster offen"
+        },
+        "state_attributes": {
+          "minutes": {
+            "name": "Minuten"
+          },
+          "remaining_minutes": {
+            "name": "Restminuten"
+          },
+          "reason": {
+            "name": "Grund",
+            "state": {
+              "humidity": "Feuchte",
+              "condensation": "Kondensat",
+              "none": "Keiner"
+            }
+          },
+          "severity": {
+            "name": "Stufe",
+            "state": {
+              "ok": "In Ordnung",
+              "elevated": "Erhöht",
+              "high": "Hoch"
+            }
+          },
+          "waiting_for": {
+            "name": "Wartet auf",
+            "state": {
+              "target": "Ziel",
+              "limit": "Höchstdauer",
+              "min_time": "Mindestdauer"
+            }
+          },
+          "target": {
+            "name": "Ziel-Feuchte"
+          },
+          "opening": {
+            "name": "Öffnung",
+            "state": {
+              "open": "Offen",
+              "tilted": "Gekippt",
+              "unknown": "Unbekannt"
+            }
+          }
+        }
+      },
+      "dew_point": {
+        "name": "Taupunkt"
+      },
+      "glass_temperature": {
+        "name": "Scheibentemperatur"
+      },
+      "absolute_humidity": {
+        "name": "Absolute Feuchte"
+      },
+      "moisture_excess": {
+        "name": "Feuchteüberschuss"
+      },
+      "air_exchange_rate": {
+        "name": "Luftwechselrate",
+        "state_attributes": {
+          "open_rate": {
+            "name": "Offen"
+          },
+          "tilted_rate": {
+            "name": "Gekippt"
+          },
+          "open_sessions": {
+            "name": "Lüftungen offen"
+          },
+          "tilted_sessions": {
+            "name": "Lüftungen gekippt"
+          },
+          "days": {
+            "name": "Tage mit Lüften"
+          },
+          "learned": {
+            "name": "Gelernt"
+          },
+          "rebound": {
+            "name": "Rückfeuchte"
+          },
+          "temperature_drop": {
+            "name": "Abkühlung"
+          }
+        }
+      },
+      "last_airing": {
+        "name": "Letztes Lüften",
+        "state_attributes": {
+          "duration": {
+            "name": "Dauer"
+          },
+          "start_excess": {
+            "name": "Überschuss vorher"
+          },
+          "end_excess": {
+            "name": "Überschuss nachher"
+          },
+          "rate": {
+            "name": "Rate"
+          },
+          "opening": {
+            "name": "Öffnung",
+            "state": {
+              "open": "Offen",
+              "tilted": "Gekippt",
+              "unknown": "Unbekannt"
+            }
+          }
+        }
+      },
+      "rooms_to_ventilate": {
+        "name": "Räume zu lüften",
+        "state_attributes": {
+          "rooms": {
+            "name": "Räume"
+          }
+        }
+      }
+    }
+  },
+  "device": {
+    "room": {
+      "name": "Lüften"
+    },
+    "named_room": {
+      "name": "{room} Lüften"
+    },
+    "house": {
+      "name": "Lüften"
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "name": "Gelerntes zurücksetzen",
+      "description": "Vergisst, was Räume über Luftwechsel, Rückfeuchte und Abkühlung gelernt haben. Sie starten mit den Standardwerten und lernen aus den nächsten Lüftungen.",
+      "fields": {
+        "device_id": {
+          "name": "Räume",
+          "description": "Raum-Geräte. Leer: alle Räume."
+        }
+      }
+    },
+    "relearn_from_history": {
+      "name": "Aus Verlauf neu lernen",
+      "description": "Ersetzt das Gelernte durch das, was der Verlauf des Recorders der letzten zehn Tage hergibt. Läuft von selbst, wenn ein Raum hinzukommt.",
+      "fields": {
+        "device_id": {
+          "name": "Räume",
+          "description": "Raum-Geräte. Leer: alle Räume."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "store_too_new": {
+      "message": "Die gespeicherten Räume stammen von einer neueren Version von Ventilation Pro. Diese Version (oder eine neuere) wieder installieren."
+    },
+    "not_loaded": {
+      "message": "Ventilation Pro ist nicht eingerichtet oder nicht geladen."
+    },
+    "not_a_room": {
+      "message": "{device} ist kein Raum von Ventilation Pro."
+    }
+  }
+}

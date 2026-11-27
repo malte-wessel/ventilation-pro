@@ -1,0 +1,50 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "condensation_risk": {
+        "default": "mdi:water-alert"
+      }
+    },
+    "sensor": {
+      "ventilation": {
+        "default": "mdi:weather-windy",
+        "state": {
+          "idle": "mdi:weather-windy",
+          "due": "mdi:alert",
+          "airing": "mdi:window-open-variant",
+          "close": "mdi:window-closed-variant",
+          "open": "mdi:window-open-variant"
+        }
+      },
+      "dew_point": {
+        "default": "mdi:water-thermometer"
+      },
+      "glass_temperature": {
+        "default": "mdi:window-closed-variant"
+      },
+      "absolute_humidity": {
+        "default": "mdi:water"
+      },
+      "moisture_excess": {
+        "default": "mdi:water-plus"
+      },
+      "air_exchange_rate": {
+        "default": "mdi:swap-horizontal"
+      },
+      "last_airing": {
+        "default": "mdi:history"
+      },
+      "rooms_to_ventilate": {
+        "default": "mdi:home-alert"
+      }
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "service": "mdi:restart"
+    },
+    "relearn_from_history": {
+      "service": "mdi:history"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "ventilation_pro",
+  "data": {
+    "rooms": {
+      "room_a": {
+        "replayed": true,
+        "learned": {
+          "open": {"rate": 0.05, "sessions": 4},
+          "tilted": {"rate": 0.006, "sessions": 2},
+          "rebound": 0.32,
+          "drop": 0.012,
+          "days": 3,
+          "last_day": "2026-01-09",
+          "last": {
+            "closed_at": "2026-01-09T07:35:00+00:00",
+            "minutes": 5.0,
+            "start_excess": 7.0,
+            "end_excess": 5.2,
+            "rate": 0.058,
+            "opening": "open"
+          }
+        },
+        "session": {
+          "opened_at": "2026-01-10T08:00:00+00:00",
+          "start": {
+            "at": "2026-01-10T07:59:00+00:00",
+            "excess": 7.1,
+            "temperature": 21.0,
+            "outdoor": 0.0,
+            "fresh": true
+          },
+          "door_only": false,
+          "stretch_at": "2026-01-10T08:00:00+00:00",
+          "open_seconds": 0.0,
+          "closed_at": null,
+          "samples": [
+            {
+              "at": "2026-01-10T08:01:00+00:00",
+              "excess": 6.8,
+              "temperature": 20.6,
+              "outdoor": 0.0,
+              "fresh": true
+            }
+          ],
+          "position": "unknown",
+          "mixed": false,
+          "done_at": null
+        },
+        "rebound": {
+          "closed_at": "2026-01-09T07:35:00+00:00",
+          "start_excess": 7.0,
+          "end_excess": 5.2
+        },
+        "closed_at": "2026-01-09T07:35:00+00:00"
+      },
+      "room_gone": {
+        "replayed": true,
+        "learned": {},
+        "session": null,
+        "rebound": null,
+        "closed_at": null
+      }
+    }
+  }
+}

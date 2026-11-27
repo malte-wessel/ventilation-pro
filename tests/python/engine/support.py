@@ -115,9 +115,10 @@ class Room:
             )
             elapsed += every
         end = excess * exp(-rate * minutes)
-        result = self.at(start + minutes, excess=end, temperature=temperature, **kwargs)
+        cooled = temperature - cooling * minutes
+        result = self.at(start + minutes, excess=end, temperature=cooled, **kwargs)
         for step_ in range(1, int(tail / every) + 1):
             result = self.at(
-                start + minutes + step_ * every, excess=end, temperature=temperature, **kwargs
+                start + minutes + step_ * every, excess=end, temperature=cooled, **kwargs
             )
         return result

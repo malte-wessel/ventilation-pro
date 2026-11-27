@@ -1,0 +1,372 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ventilation Pro",
+        "description": "Settings for the whole house. Add the rooms afterwards with \"Add room\" on the integration page.",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "outdoor_humidity": "Outdoor humidity"
+        },
+        "data_description": {
+          "outdoor_temperature": "A sensor in the shade. Airing times and the estimated pane temperature depend on it.",
+          "outdoor_humidity": "Relative humidity outdoors. Airing only helps while the outdoor air holds less water than the room's."
+        },
+        "sections": {
+          "thresholds": {
+            "name": "Thresholds",
+            "data": {
+              "rh_trigger": "Airing due from",
+              "rh_target": "Aired enough at",
+              "delta_min": "Minimum moisture excess",
+              "dew_margin": "Dew point margin"
+            },
+            "data_description": {
+              "rh_trigger": "Relative humidity from which a room is due for airing.",
+              "rh_target": "Relative humidity an airing aims for. Must be below the trigger.",
+              "delta_min": "A room is only due while its air holds at least this much more water than the outdoor air – otherwise airing does not help.",
+              "dew_margin": "An airing also aims to get the dew point this far below the coldest pane."
+            }
+          },
+          "limits": {
+            "name": "Longest airing",
+            "data": {
+              "below_0": "Below 0 °C",
+              "below_5": "Below 5 °C",
+              "below_10": "Below 10 °C",
+              "above_10": "From 10 °C",
+              "open_threshold": "No countdown from",
+              "max_drop": "Tolerated cooling"
+            },
+            "data_description": {
+              "open_threshold": "From this outdoor temperature an open window is just \"open\": no countdown, no \"close\".",
+              "max_drop": "Once a room has learned how fast it cools, an airing is cut short before the room loses more than this. It never extends the times above."
+            }
+          }
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Ventilation Pro is already set up."
+    },
+    "error": {
+      "target_not_below_trigger": "\"Aired enough at\" must be below \"Airing due from\"."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "House settings",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "outdoor_humidity": "Outdoor humidity"
+        },
+        "data_description": {
+          "outdoor_temperature": "A sensor in the shade. Airing times and the estimated pane temperature depend on it.",
+          "outdoor_humidity": "Relative humidity outdoors. Airing only helps while the outdoor air holds less water than the room's."
+        },
+        "sections": {
+          "thresholds": {
+            "name": "Thresholds",
+            "data": {
+              "rh_trigger": "Airing due from",
+              "rh_target": "Aired enough at",
+              "delta_min": "Minimum moisture excess",
+              "dew_margin": "Dew point margin"
+            },
+            "data_description": {
+              "rh_trigger": "Relative humidity from which a room is due for airing.",
+              "rh_target": "Relative humidity an airing aims for. Must be below the trigger.",
+              "delta_min": "A room is only due while its air holds at least this much more water than the outdoor air – otherwise airing does not help.",
+              "dew_margin": "An airing also aims to get the dew point this far below the coldest pane."
+            }
+          },
+          "limits": {
+            "name": "Longest airing",
+            "data": {
+              "below_0": "Below 0 °C",
+              "below_5": "Below 5 °C",
+              "below_10": "Below 10 °C",
+              "above_10": "From 10 °C",
+              "open_threshold": "No countdown from",
+              "max_drop": "Tolerated cooling"
+            },
+            "data_description": {
+              "open_threshold": "From this outdoor temperature an open window is just \"open\": no countdown, no \"close\".",
+              "max_drop": "Once a room has learned how fast it cools, an airing is cut short before the room loses more than this. It never extends the times above."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "target_not_below_trigger": "\"Aired enough at\" must be below \"Airing due from\"."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Room",
+      "initiate_flow": {
+        "user": "Add room",
+        "reconfigure": "Change room"
+      },
+      "step": {
+        "user": {
+          "title": "Add room",
+          "data": {
+            "name": "Name",
+            "humidity_sensors": "Humidity sensors",
+            "contacts": "Windows and doors",
+            "position_contact": "Contact that knows tilted",
+            "room_temperature": "Room temperature",
+            "glass_factor": "Glass factor"
+          },
+          "data_description": {
+            "name": "Empty: the area of the first humidity sensor.",
+            "humidity_sensors": "One or more. The wettest spot decides. The next step asks for the temperature sensor next to each.",
+            "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
+            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
+            "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
+            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry."
+          }
+        },
+        "reconfigure": {
+          "title": "Change room",
+          "data": {
+            "name": "Name",
+            "humidity_sensors": "Humidity sensors",
+            "contacts": "Windows and doors",
+            "position_contact": "Contact that knows tilted",
+            "room_temperature": "Room temperature",
+            "glass_factor": "Glass factor"
+          },
+          "data_description": {
+            "name": "Empty: the area of the first humidity sensor.",
+            "humidity_sensors": "One or more. The wettest spot decides. The next step asks for the temperature sensor next to each.",
+            "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
+            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
+            "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
+            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry."
+          }
+        },
+        "details": {
+          "title": "Sensors and contacts",
+          "description": "For each humidity sensor the temperature sensor at the same spot – usually the same device. Mark contacts that are doors people walk through: a door only counts as airing after five minutes.",
+          "data": {
+            "temperature_1": "Temperature at {temperature_1}",
+            "temperature_2": "Temperature at {temperature_2}",
+            "temperature_3": "Temperature at {temperature_3}",
+            "temperature_4": "Temperature at {temperature_4}",
+            "temperature_5": "Temperature at {temperature_5}",
+            "temperature_6": "Temperature at {temperature_6}",
+            "door_1": "{door_1} is a door",
+            "door_2": "{door_2} is a door",
+            "door_3": "{door_3} is a door",
+            "door_4": "{door_4} is a door",
+            "door_5": "{door_5} is a door",
+            "door_6": "{door_6} is a door",
+            "door_7": "{door_7} is a door",
+            "door_8": "{door_8} is a door"
+          }
+        },
+        "learning": {
+          "title": "Contacts changed",
+          "description": "The room learned its air exchange with the previous windows and doors.",
+          "data": {
+            "keep_learning": "Keep what the room learned"
+          },
+          "data_description": {
+            "keep_learning": "Off: the room starts over and learns from the recorder's history again."
+          }
+        }
+      },
+      "error": {
+        "no_humidity_sensor": "Pick at least one humidity sensor.",
+        "too_many_sensors": "At most 6 humidity sensors per room.",
+        "too_many_contacts": "At most 8 contacts per room."
+      },
+      "abort": {
+        "reconfigure_successful": "The room was changed."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "condensation_risk": {
+        "name": "Condensation risk"
+      }
+    },
+    "sensor": {
+      "ventilation": {
+        "state": {
+          "idle": "No airing needed",
+          "due": "Airing recommended",
+          "airing": "Airing",
+          "close": "Close",
+          "open": "Window open"
+        },
+        "state_attributes": {
+          "minutes": {
+            "name": "Minutes"
+          },
+          "remaining_minutes": {
+            "name": "Remaining minutes"
+          },
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "humidity": "Humidity",
+              "condensation": "Condensation",
+              "none": "None"
+            }
+          },
+          "severity": {
+            "name": "Severity",
+            "state": {
+              "ok": "OK",
+              "elevated": "Elevated",
+              "high": "High"
+            }
+          },
+          "waiting_for": {
+            "name": "Waiting for",
+            "state": {
+              "target": "Target",
+              "limit": "Time limit",
+              "min_time": "Minimum time"
+            }
+          },
+          "target": {
+            "name": "Target humidity"
+          },
+          "opening": {
+            "name": "Opening",
+            "state": {
+              "open": "Open",
+              "tilted": "Tilted",
+              "unknown": "Unknown"
+            }
+          }
+        }
+      },
+      "dew_point": {
+        "name": "Dew point"
+      },
+      "glass_temperature": {
+        "name": "Glass temperature"
+      },
+      "absolute_humidity": {
+        "name": "Absolute humidity"
+      },
+      "moisture_excess": {
+        "name": "Moisture excess"
+      },
+      "air_exchange_rate": {
+        "name": "Air exchange rate",
+        "state_attributes": {
+          "open_rate": {
+            "name": "Open"
+          },
+          "tilted_rate": {
+            "name": "Tilted"
+          },
+          "open_sessions": {
+            "name": "Airings open"
+          },
+          "tilted_sessions": {
+            "name": "Airings tilted"
+          },
+          "days": {
+            "name": "Days with airings"
+          },
+          "learned": {
+            "name": "Learned"
+          },
+          "rebound": {
+            "name": "Rebound"
+          },
+          "temperature_drop": {
+            "name": "Temperature drop"
+          }
+        }
+      },
+      "last_airing": {
+        "name": "Last airing",
+        "state_attributes": {
+          "duration": {
+            "name": "Duration"
+          },
+          "start_excess": {
+            "name": "Excess before"
+          },
+          "end_excess": {
+            "name": "Excess after"
+          },
+          "rate": {
+            "name": "Rate"
+          },
+          "opening": {
+            "name": "Opening",
+            "state": {
+              "open": "Open",
+              "tilted": "Tilted",
+              "unknown": "Unknown"
+            }
+          }
+        }
+      },
+      "rooms_to_ventilate": {
+        "name": "Rooms to ventilate",
+        "state_attributes": {
+          "rooms": {
+            "name": "Rooms"
+          }
+        }
+      }
+    }
+  },
+  "device": {
+    "room": {
+      "name": "Ventilation"
+    },
+    "named_room": {
+      "name": "{room} Ventilation"
+    },
+    "house": {
+      "name": "Ventilation"
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "name": "Reset learning",
+      "description": "Forgets what rooms learned about their air exchange, rebound and cooling. They start from the defaults and learn from the next airings.",
+      "fields": {
+        "device_id": {
+          "name": "Rooms",
+          "description": "Room devices. Empty: all rooms."
+        }
+      }
+    },
+    "relearn_from_history": {
+      "name": "Relearn from history",
+      "description": "Replaces what rooms learned by what the recorder's history of the last ten days teaches. Runs by itself when a room is added.",
+      "fields": {
+        "device_id": {
+          "name": "Rooms",
+          "description": "Room devices. Empty: all rooms."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "store_too_new": {
+      "message": "The stored rooms were written by a newer version of Ventilation Pro. Install that version again (or a newer one)."
+    },
+    "not_loaded": {
+      "message": "Ventilation Pro is not set up or not loaded."
+    },
+    "not_a_room": {
+      "message": "{device} is not a room of Ventilation Pro."
+    }
+  }
+}

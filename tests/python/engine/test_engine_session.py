@@ -141,6 +141,10 @@ def test_only_new_reports_are_samples() -> None:
     room.at(3, excess=6.5, window=True)
     assert [sample.at for sample in session.samples] == [at(1), at(3)]
     assert session.open_for(at(3)) == timedelta(minutes=3)
+    # the humidity that arrives with the temperature completes the same report
+    room.at(3, excess=6.2, window=True)
+    assert [sample.at for sample in session.samples] == [at(1), at(3)]
+    assert session.samples[-1].excess == pytest.approx(6.2)
 
 
 def test_the_position_of_a_session_is_the_last_one_reported() -> None:

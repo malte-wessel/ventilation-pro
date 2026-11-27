@@ -22,9 +22,9 @@ DUE_PAUSE = timedelta(minutes=30)
 # The rebound is read from the first fresh sample in this window after closing.
 REBOUND_AFTER = timedelta(minutes=30)
 REBOUND_UNTIL = timedelta(minutes=45)
-# A temperature and humidity pair is fresh when both reported within PAIR_SKEW of each other and
-# within MAX_AGE; battery sensors report the two at different moments.
-PAIR_SKEW = timedelta(minutes=5)
+# A temperature and humidity pair is fresh when one of the two reported within MAX_AGE. Sensors
+# report a value only when it changes – and so does the recorder – so the older of the two is
+# still what the sensor reads, as long as the other shows it is alive.
 MAX_AGE = timedelta(minutes=10)
 
 # g/m³ a target has to stay above the outdoor air to count as reachable by airing.

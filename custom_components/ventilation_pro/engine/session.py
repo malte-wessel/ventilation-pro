@@ -32,10 +32,15 @@ def _observe(session: Session, position: Opening, climate: Climate | None) -> No
         if session.position not in (Opening.UNKNOWN, position):
             session.mixed = True
         session.position = position
-    # Only new reports are samples, and only those from after the opening.
+    if climate is None:
+        return
+    # Only new reports are samples, and only those from after the opening. Temperature and
+    # humidity that arrive at the same moment are one report: the second completes the first.
     newest = session.samples[-1].at if session.samples else session.opened_at
-    if climate is not None and climate.at > newest:
+    if climate.at > newest:
         session.samples.append(_sample(climate))
+    elif session.samples and climate.at == newest:
+        session.samples[-1] = _sample(climate)
 
 
 def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: datetime) -> None:

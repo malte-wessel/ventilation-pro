@@ -1,0 +1,16 @@
+reset_learning:
+  fields:
+    device_id:
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: ventilation_pro
+relearn_from_history:
+  fields:
+    device_id:
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: ventilation_pro
