@@ -1,0 +1,60 @@
+{
+  "services": {
+    "set_window": {
+      "name": "Set window",
+      "description": "Moves windows and doors; without a position they toggle between closed and open.",
+      "fields": {
+        "entity_id": {
+          "name": "Contacts",
+          "description": "Window or door contacts."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Closed, tilted or open; leave out to toggle."
+        }
+      }
+    },
+    "set_outdoor": {
+      "name": "Set outdoor air",
+      "description": "Changes the weather.",
+      "fields": {
+        "temperature": {
+          "name": "Temperature",
+          "description": "Outdoor temperature."
+        },
+        "humidity": {
+          "name": "Humidity",
+          "description": "Outdoor relative humidity."
+        }
+      }
+    },
+    "add_moisture": {
+      "name": "Add moisture",
+      "description": "A shower, cooking, laundry: puts water into a room's air at once.",
+      "fields": {
+        "room": {
+          "name": "Room",
+          "description": "The room."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "Grams of water per cubic metre of air."
+        }
+      }
+    },
+    "drop_sensor": {
+      "name": "Drop sensor",
+      "description": "Makes sensors unavailable for a while, like an empty battery or a lost connection.",
+      "fields": {
+        "entity_id": {
+          "name": "Sensors",
+          "description": "Temperature or humidity sensors."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long they stay away."
+        }
+      }
+    }
+  }
+}

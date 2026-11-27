@@ -1,0 +1,29 @@
+# Home Assistant configuration of the dev instance: the fictional Dev House
+# (test/ha/custom_components/dev_house) with the integration under test mounted at
+# /config/custom_components/ventilation_pro. scripts/ha-setup.mjs adds the integration, its rooms
+# and the "Dev House" dashboard.
+default_config:
+
+homeassistant:
+  name: Dev House
+  latitude: 52.52
+  longitude: 13.405
+  elevation: 34
+  unit_system: metric
+  time_zone: Europe/Berlin
+  currency: EUR
+  country: DE
+  language: en
+
+# speed: how many times faster than real time the air changes (1 = realistic; keep 1 to judge
+# countdowns and limits, which run in real minutes).
+# door_traffic: someone opens the front door for a few seconds every 8 to 20 minutes.
+dev_house:
+  speed: 1
+  door_traffic: true
+
+logger:
+  default: warning
+  logs:
+    custom_components.ventilation_pro: debug
+    custom_components.dev_house: info

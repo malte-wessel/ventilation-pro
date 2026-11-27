@@ -1,0 +1,168 @@
+# How it works
+
+## The idea
+
+Relative humidity says how close air is to saturation at its temperature. To know whether opening
+a window helps, compare the *water* in the air instead: **absolute humidity**, in grams per cubic
+metre. Cold outdoor air at 85 % holds far less water than room air at 55 %.
+
+For every room the integration computes
+
+- the room's absolute humidity, from the wettest of its temperature and humidity sensor pairs,
+- the outdoor absolute humidity,
+- the **excess**: room minus outdoor. Airing can remove the excess, never more.
+
+## When airing is due
+
+A room is `due` when its windows are closed and
+
+1. the excess is above the *minimum moisture excess* (1.5 g/m³) – otherwise airing does not
+   help, however humid the room is – and
+2. the relative humidity is at or above the trigger (60 %), **or** there is a condensation risk.
+
+### Condensation risk
+
+The coldest surface in a room is usually a window pane. Its temperature is estimated as
+
+```
+glass = outdoor + glass factor × (room − outdoor)
+```
+
+The glass factor is 0.7 for ordinary double glazing and lower for roof windows and old panes;
+you set it per room. When the room's dew point reaches the glass temperature, the pane fogs. The
+room is then due even below the humidity trigger, and the *condensation risk* sensor turns on.
+
+The `severity` attribute is `elevated` at the humidity trigger or with the dew point at the pane,
+and `high` from 70 % or with the dew point 2 K above the pane.
+
+## While a window is open
+
+Below the *no countdown* temperature (15 °C outdoors) an open window is an **airing**:
+
+| State | Meaning |
+| --- | --- |
+| `airing` | Keep the window open. `remaining_minutes` counts down. |
+| `close` | The room reached its target, or the limit is up. It stays `close` until the window is closed. |
+
+What ends an airing is in `waiting_for`:
+
+- **`target`** – the room is dry enough. The target is the lower of
+  - the target humidity (55 %) at the room's temperature, and
+  - a dew point 1 K below the pane.
+
+  Both are taken from the room **as it was when the window opened**: the air cools while airing
+  and warms up again afterwards. Part of the removed moisture comes back from walls and furniture
+  after closing (see [Rebound](#rebound)), so the airing aims below the target by that share.
+- **`limit`** – the longest airing for the outdoor temperature: 6 minutes below 0 °C, 8 below
+  5 °C, 12 below 10 °C, 20 above. A room that has learned how fast it cools shortens this limit so
+  it does not lose more than the tolerated 1.5 K; it never lengthens it. The limit also applies
+  when the target cannot be reached, for example because the outdoor air is too humid.
+- **`min_time`** – an airing is never shorter than 3 minutes, even if the room was dry.
+
+From 15 °C outdoors an open window is simply `open`: no countdown, no `close`.
+
+### After closing
+
+For 30 minutes after an airing the room does not ask for the next one, even if it is still humid.
+Moisture returns from the walls first, and the room should warm up again. The state is `idle`;
+`reason` and `minutes` still say what the room would need.
+
+## What counts as an airing
+
+A session starts when a contact opens and ends 2 minutes after the last one closed. The two
+minutes are there because sensors report the air late: the lowest humidity usually arrives a
+minute or two after the window is shut.
+
+- **Shorter than 60 seconds** in total: ignored – someone looked out, or a contact bounced.
+- **A contact that closes and opens again within 2 minutes** continues the session.
+- **Doors** (contacts you mark as a door) count only after 5 minutes open. Until then the room
+  behaves as if nothing was open, so walking through a front door changes nothing.
+
+## What a room learns
+
+### Air exchange rate
+
+While a window is open, the excess decays roughly exponentially. From a finished airing the room
+computes the rate of that decay and normalises it to 20 K between room and outdoors: warm air
+escapes faster the colder it is outside (stack effect, with the square root of the temperature
+difference).
+
+Short airings compare the excess at the start with the lowest value seen until two minutes after
+closing. Airings of 15 minutes and more with at least five samples are fitted through all samples.
+
+A room keeps **two rates: open and tilted.** Without a contact that tells them apart, an airing
+is assigned to the rate it is closer to, and the first much faster (or much slower) airing tells
+the room which was which. While a window is open, `opening` shows which one the running airing
+looks like, and the remaining time is predicted with that rate. A contact that reports *tilted*
+and *open* (a window handle) overrides the guess.
+
+Each new airing moves the learned rate by 30 % towards what it measured.
+
+### Rebound
+
+Thirty minutes after closing, the room compares the excess with the lowest value of the airing.
+The share that came back is the rebound – typically about a third. Until a room has measured its
+own, 30 % is assumed.
+
+### Cooling
+
+The room also learns how fast its temperature falls per minute and per kelvin of difference to
+the outdoors. From that it knows after how many minutes the tolerated cooling is used up.
+
+### Which airings count as evidence
+
+An airing teaches something only if it
+
+- lasted between 3 and 60 minutes,
+- started at least 1.5 g/m³ above the outdoor air and ended more than 0.2 above,
+- removed at least 0.3 g/m³,
+- has at least three fresh samples,
+- never rose more than 0.3 g/m³ above its start (a shower or cooking during the airing), and
+- did not switch between tilted and open.
+
+Every airing shows in the *last airing* sensor, whether it taught something or not.
+
+### Learning from history
+
+When a room is added, the integration reads the recorder's last ten days of the room's sensors
+and contacts and runs them through the same logic. A room that has been aired in that time starts
+with its own rates. The *relearn from history* action does it again on request.
+
+## Sensors that report late or not at all
+
+Battery sensors report temperature and humidity separately and only when a value changes. The
+integration therefore
+
+- treats a pair as **fresh** when one of its two values was reported in the last 10 minutes – the
+  other one has simply not changed,
+- keeps using the last values of a quiet room for its state,
+- never learns from values that are not fresh, and never says "dry enough" based on them: then
+  only the limit ends an airing.
+
+A room becomes unavailable only when it has no usable temperature and humidity pair, or the
+outdoor sensors have no value.
+
+## Restarts
+
+What a room learned and a running airing are stored and survive restarts and reloads. Removing a
+room removes what it learned; removing the integration removes everything it stored.
+
+## The numbers
+
+| Rule | Value | Where to change |
+| --- | --- | --- |
+| Airing due from | 60 % | House settings |
+| Aired enough at | 55 % | House settings |
+| Minimum moisture excess | 1.5 g/m³ | House settings |
+| Dew point margin below the pane | 1 K | House settings |
+| Longest airing | 6 / 8 / 12 / 20 min | House settings |
+| No countdown from | 15 °C | House settings |
+| Tolerated cooling | 1.5 K | House settings |
+| Glass factor | 0.7 | Room |
+| Shortest airing | 3 min | – |
+| Pass-through | under 60 s | – |
+| Door counts after | 5 min | – |
+| Session ends after closing | 2 min | – |
+| Pause before the next "due" | 30 min | – |
+| Rebound measured after | 30 min | – |
+| Starting rate (open / tilted) | 0.6 / 0.1 per hour at 20 K | – |

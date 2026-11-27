@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+import logging
 from math import inf
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -57,6 +58,8 @@ from .engine.room import step
 from .history import async_learn_from_history
 from .store import VentilationStore, state_from_dict, state_to_dict
 from .values import number_of, opening_of
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def house_config(entry: ConfigEntry) -> HouseConfig:
@@ -181,6 +184,16 @@ class RoomController:
         )
         self._replayed = True
         if learned is not None:
+            _LOGGER.debug(
+                "%s: history taught open %.4f (%d), tilted %.4f (%d), rebound %s, drop %s",
+                self.name,
+                learned.open.rate,
+                learned.open.sessions,
+                learned.tilted.rate,
+                learned.tilted.sessions,
+                learned.rebound,
+                learned.drop,
+            )
             self.state.learned = learned
             self.state.rebound = None
         if self.started:
@@ -218,9 +231,28 @@ class RoomController:
         """Run the engine on the current states, store what changed and tell the entities."""
         now = dt_util.utcnow()
         numbers, openings = self._read()
+        before = self.state.learned.last
         self.evaluation = step(
             self.config, self.state, collect(self.layout, numbers, openings), now
         )
+        learned = self.state.learned
+        if (last := learned.last) is not None and last is not before:
+            _LOGGER.debug(
+                "%s: airing of %s min, excess %s → %s g/m³, taught %s per min (%s); "
+                "now open %.4f (%d), tilted %.4f (%d), rebound %s, drop %s",
+                self.name,
+                last.minutes,
+                last.start_excess,
+                last.end_excess,
+                last.rate,
+                last.opening,
+                learned.open.rate,
+                learned.open.sessions,
+                learned.tilted.rate,
+                learned.tilted.sessions,
+                learned.rebound,
+                learned.drop,
+            )
         stored = state_to_dict(self.state, replayed=self._replayed)
         if stored != self._store.room(self.room_id):
             self._store.put(self.room_id, stored)
