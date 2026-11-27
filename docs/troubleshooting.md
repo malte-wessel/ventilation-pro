@@ -45,6 +45,9 @@ then reads as a higher relative humidity.
 The room reached its target within those minutes, or became so dry that the outdoor air has
 nothing more to take. Three minutes is the shortest airing.
 
+It also happens when a sensor next to the open window cools and reads humid for that reason
+alone: the airing it starts has met its target from the first moment.
+
 ## Airings end earlier than the table in the house settings says
 
 The room has learned that it cools fast and shortens the limit so it does not lose more than the
