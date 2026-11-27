@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-beta.2 – unreleased
+## 0.1.0-beta.2 – 2026-11-27
 
 - A window opened in a room that needs no airing is `open`: no countdown and no `close`. Before,
   every open window counted down at least three minutes and then asked to be closed. A room that
