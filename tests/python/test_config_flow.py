@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, SubentryFlowContext
@@ -16,6 +17,7 @@ from homeassistant.helpers import (
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ventilation_pro.const import DOMAIN, SUBENTRY_ROOM, TITLE
+from custom_components.ventilation_pro.store import VentilationStore
 from tests.python.conftest import (
     FRONT_DOOR,
     HOUSE_OPTIONS,
@@ -379,6 +381,68 @@ async def test_changed_contacts_can_make_the_room_start_over(
     rooms = hass_storage[DOMAIN]["data"]["rooms"]
     assert rooms[kitchen]["learned"]["open"]["sessions"] == 0
     assert rooms[hall]["learned"]["open"]["sessions"] == 3
+
+
+async def test_starting_over_holds_when_a_sensor_reports_before_the_reload(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = house_entry()
+    kitchen = room_id(entry, "Kitchen")
+    hass_storage[DOMAIN] = learned_store(entry)
+    await setup_house(entry)
+    drop = VentilationStore.async_drop
+
+    async def drop_then_report(store: VentilationStore, room: str) -> None:
+        await drop(store, room)
+        set_air(hass, "kitchen", humidity=47.0)  # the old room is still running
+
+    with patch.object(VentilationStore, "async_drop", drop_then_report):
+        await change_contacts(hass, entry, keep=False)
+    await advance(hass, freezer, 60)
+    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["open"]["sessions"] == 0
+
+
+async def test_the_pickers_leave_out_the_integrations_own_entities(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    entry = await setup_house()
+    own_sensors = {
+        "sensor.kitchen_ventilation",
+        "sensor.kitchen_ventilation_dew_point",
+        "sensor.hall_ventilation_glass_temperature",  # disabled ones too
+        "sensor.ventilation_rooms_to_ventilate",
+    }
+    own_contacts = {
+        "binary_sensor.kitchen_ventilation_condensation_risk",
+        "binary_sensor.hall_ventilation_condensation_risk",
+    }
+
+    def pickers(result: Any) -> dict[str, Any]:
+        fields = result["data_schema"].schema.items()
+        return {str(key): field.config for key, field in fields if hasattr(field, "config")}
+
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_ROOM), context={"source": SOURCE_USER}
+    )
+    room = pickers(result)
+    assert own_contacts <= set(room["contacts"]["exclude_entities"])
+    assert own_sensors <= set(room["position_contact"]["exclude_entities"])
+    assert own_sensors <= set(room["room_temperature"]["exclude_entities"])
+    # the room temperature is a thermostat or a temperature sensor, not any sensor
+    assert room["room_temperature"]["filter"] == [
+        {"domain": ["climate"]},
+        {"domain": ["sensor"], "device_class": ["temperature"]},
+    ]
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"humidity_sensors": ["sensor.kitchen_humidity"]}
+    )
+    assert own_sensors <= set(pickers(result)["temperature_1"]["exclude_entities"])
+
+    house = await hass.config_entries.options.async_init(entry.entry_id)
+    assert own_sensors <= set(pickers(house)["outdoor_temperature"]["exclude_entities"])
 
 
 async def test_a_room_can_start_over_while_the_integration_is_not_loaded(

@@ -2,9 +2,15 @@
 
 ## A room is unavailable
 
-The room has no usable temperature and humidity pair, or the outdoor sensors have no value. Check
-on the room's **Change room** form that every humidity sensor has its temperature sensor, and that
-those entities have a numeric state.
+The room has no usable temperature and humidity pair, or the outdoor sensors have no value.
+
+- Look under Settings → **Repairs**. If an entity the room or the house uses was renamed, removed
+  or disabled, a repair issue names it (five minutes after a start at the earliest). Pick it again
+  on the room's **Change room** form, or under **Configure** for the outdoor sensors.
+- Otherwise the entities exist but have no numeric state: a sensor that is unavailable, or one
+  that reports something that is not a number.
+
+All rooms unavailable at once points to the outdoor sensors.
 
 ## A room is humid but never due
 

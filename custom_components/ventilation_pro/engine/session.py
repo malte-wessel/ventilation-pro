@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .learn import conclude, settle
-from .model import END_DELAY, Climate, Inputs, Opening, RoomState, Sample, Session
+from .model import END_DELAY, MAX_EVIDENCE, Climate, Inputs, Opening, RoomState, Sample, Session
 
 
 def _sample(climate: Climate) -> Sample:
@@ -41,6 +41,11 @@ def _observe(session: Session, position: Opening, climate: Climate | None) -> No
         session.samples.append(_sample(climate))
     elif session.samples and climate.at == newest:
         session.samples[-1] = _sample(climate)
+    # A window left open for hours would collect – and store – thousands of samples that can
+    # no longer teach anything; the newest one is enough to tell tilted from open. An airing of
+    # just under the maximum still gets its samples from the minutes after closing.
+    if climate.at - session.opened_at > MAX_EVIDENCE + END_DELAY:
+        del session.samples[:-1]
 
 
 def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: datetime) -> None:

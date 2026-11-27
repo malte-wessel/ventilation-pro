@@ -9,6 +9,7 @@ with the outdoor air, and learns from every airing how fast that room dries.
 
 | Page | What you find there |
 | --- | --- |
+| [Installing and removing](installation.md) | Requirements, installing with HACS or by hand, updating, and what a removal cleans up. |
 | [How it works](how-it-works.md) | When a room is due, what happens while a window is open, what a room learns and from which airings. |
 | [Configuration](configuration.md) | House settings, adding and changing rooms, every field and its default. |
 | [Entities](entities.md) | Every entity a room creates, its states and attributes, the actions, and how entity ids are formed. |

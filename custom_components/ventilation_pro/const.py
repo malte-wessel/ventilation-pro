@@ -63,5 +63,8 @@ DEFAULT_GLASS_FACTOR: Final = 0.7
 # runs, otherwise to notice that sensors went quiet.
 TICK_SESSION: Final = timedelta(seconds=30)
 TICK_IDLE: Final = timedelta(minutes=5)
+# After a start, entities that are missing are not reported before this is over: the
+# integrations they belong to may still be loading.
+START_GRACE: Final = timedelta(minutes=5)
 # How far back a new room learns from the recorder (its default keeps ten days).
 HISTORY: Final = timedelta(days=10)

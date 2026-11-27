@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
+    EntityWithDeviceFilterSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -87,7 +88,15 @@ def _number(minimum: float, maximum: float, step: float, unit: str) -> NumberSel
     )
 
 
-def _house_schema(options: Mapping[str, Any]) -> vol.Schema:
+def _own_entities(hass: HomeAssistant, entry: ConfigEntry | None) -> list[str]:
+    """Return the integration's own entities: they are results, never sources."""
+    if entry is None:
+        return []
+    registry = er.async_get(hass)
+    return [e.entity_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)]
+
+
+def _house_schema(options: Mapping[str, Any], own: list[str]) -> vol.Schema:
     thresholds = options.get(SECTION_THRESHOLDS, {})
     limits = options.get(SECTION_LIMITS, {})
 
@@ -102,7 +111,11 @@ def _house_schema(options: Mapping[str, Any]) -> vol.Schema:
         {
             vol.Required(
                 CONF_OUTDOOR_TEMPERATURE, description=suggested(CONF_OUTDOOR_TEMPERATURE)
-            ): EntitySelector(EntitySelectorConfig(domain="sensor", device_class="temperature")),
+            ): EntitySelector(
+                EntitySelectorConfig(
+                    domain="sensor", device_class="temperature", exclude_entities=own
+                )
+            ),
             vol.Required(
                 CONF_OUTDOOR_HUMIDITY, description=suggested(CONF_OUTDOOR_HUMIDITY)
             ): EntitySelector(EntitySelectorConfig(domain="sensor", device_class="humidity")),
@@ -168,7 +181,7 @@ class VentilationProConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and not errors:
             return self.async_create_entry(title=TITLE, data={}, options=user_input)
         return self.async_show_form(
-            step_id="user", data_schema=_house_schema(user_input or {}), errors=errors
+            step_id="user", data_schema=_house_schema(user_input or {}, []), errors=errors
         )
 
     @staticmethod
@@ -197,12 +210,15 @@ class HouseOptionsFlow(OptionsFlow):
             return self.async_create_entry(data=user_input)
         return self.async_show_form(
             step_id="init",
-            data_schema=_house_schema(user_input or self.config_entry.options),
+            data_schema=_house_schema(
+                user_input or self.config_entry.options,
+                _own_entities(self.hass, self.config_entry),
+            ),
             errors=errors,
         )
 
 
-def _room_schema(current: Mapping[str, Any]) -> vol.Schema:
+def _room_schema(current: Mapping[str, Any], own: list[str]) -> vol.Schema:
     def suggested(key: str) -> dict[str, Any]:
         return {"suggested_value": current.get(key)}
 
@@ -214,15 +230,31 @@ def _room_schema(current: Mapping[str, Any]) -> vol.Schema:
             ): EntitySelector(
                 EntitySelectorConfig(domain="sensor", device_class="humidity", multiple=True)
             ),
+            # Contacts are not narrowed by device class: many have none, and a contact that
+            # cannot be picked is worse than a long list.
             vol.Optional(CONF_CONTACTS, default=list(current.get(CONF_CONTACTS, []))): (
-                EntitySelector(EntitySelectorConfig(domain="binary_sensor", multiple=True))
+                EntitySelector(
+                    EntitySelectorConfig(
+                        domain="binary_sensor", multiple=True, exclude_entities=own
+                    )
+                )
             ),
             vol.Optional(
                 CONF_POSITION_CONTACT, description=suggested(CONF_POSITION_CONTACT)
-            ): EntitySelector(EntitySelectorConfig(domain="sensor")),
+            ): EntitySelector(EntitySelectorConfig(domain="sensor", exclude_entities=own)),
             vol.Optional(
                 CONF_ROOM_TEMPERATURE, description=suggested(CONF_ROOM_TEMPERATURE)
-            ): EntitySelector(EntitySelectorConfig(domain=["climate", "sensor"])),
+            ): EntitySelector(
+                EntitySelectorConfig(
+                    filter=[
+                        EntityWithDeviceFilterSelectorConfig(domain="climate"),
+                        EntityWithDeviceFilterSelectorConfig(
+                            domain="sensor", device_class="temperature"
+                        ),
+                    ],
+                    exclude_entities=own,
+                )
+            ),
             vol.Optional(
                 CONF_GLASS_FACTOR, default=current.get(CONF_GLASS_FACTOR, DEFAULT_GLASS_FACTOR)
             ): _number(0.4, 0.9, 0.05, ""),
@@ -245,10 +277,10 @@ def _form_of(data: Mapping[str, Any], title: str) -> dict[str, Any]:
 async def async_forget_room(hass: HomeAssistant, entry: ConfigEntry, room_id: str) -> None:
     """Drop what a room learned, whether the entry is loaded or not."""
     if entry.state is ConfigEntryState.LOADED:
-        store: VentilationStore = entry.runtime_data.store
-    else:
-        store = VentilationStore(hass)
-        await store.async_load(set(entry.subentries))
+        await entry.runtime_data.rooms[room_id].async_forget()
+        return
+    store = VentilationStore(hass)
+    await store.async_load(set(entry.subentries))
     await store.async_drop(room_id)
 
 
@@ -297,8 +329,9 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 self._form = user_input
                 return await self.async_step_details()
             current = user_input
+        own = _own_entities(self.hass, self._get_entry())
         return self.async_show_form(
-            step_id=step_id, data_schema=_room_schema(current), errors=errors
+            step_id=step_id, data_schema=_room_schema(current, own), errors=errors
         )
 
     async def async_step_details(
@@ -338,10 +371,13 @@ class RoomSubentryFlow(ConfigSubentryFlow):
         }
         schema: dict[Any, Any] = {}
         placeholders: dict[str, str] = {}
+        own = _own_entities(self.hass, self._get_entry())
         for key, entity_id in temperature_fields.items():
             guess = known_pairs.get(entity_id) or self._temperature_of(entity_id)
             schema[vol.Required(key, description={"suggested_value": guess})] = EntitySelector(
-                EntitySelectorConfig(domain="sensor", device_class="temperature")
+                EntitySelectorConfig(
+                    domain="sensor", device_class="temperature", exclude_entities=own
+                )
             )
             placeholders[key] = self._name_of(entity_id)
         for key, entity_id in door_fields.items():

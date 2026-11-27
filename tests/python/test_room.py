@@ -208,6 +208,20 @@ async def test_a_room_without_values_is_unavailable(
     assert state(hass, ROOM).state == "idle"
 
 
+async def test_a_sensor_that_reports_no_real_number_has_no_value(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    await setup_house()
+    for garbage in ("nan", "inf", "-inf"):
+        hass.states.async_set("sensor.kitchen_temperature", garbage)
+        await hass.async_block_till_done()
+        assert state(hass, ROOM).state == "unavailable", garbage
+        assert state(hass, DEW_POINT).state == "unavailable", garbage
+    set_air(hass, "kitchen", humidity=45.0)
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).state == "idle"
+
+
 async def test_without_the_outdoor_sensor_every_room_is_unavailable(
     hass: HomeAssistant, setup_house: Setup
 ) -> None:

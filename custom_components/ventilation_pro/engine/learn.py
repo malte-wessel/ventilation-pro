@@ -6,6 +6,7 @@ from datetime import datetime
 from math import exp, log, sqrt
 
 from .model import (
+    MAX_EVIDENCE,
     MAX_REBOUND,
     MIN_DELTA,
     MIN_START,
@@ -28,7 +29,7 @@ from .model import (
 ALPHA = 0.3
 # An airing is evidence if it lasted this many minutes, …
 MIN_MINUTES = 3.0
-MAX_MINUTES = 60.0
+MAX_MINUTES = MAX_EVIDENCE.total_seconds() / 60
 # … ended above this excess (below, the sensors' 0.1 g/m³ steps dominate), …
 MIN_END = 0.2
 # … removed at least this much, had this many fresh samples, …

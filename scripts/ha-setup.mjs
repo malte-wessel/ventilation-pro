@@ -123,9 +123,13 @@ async function ensureConfigEntry(token) {
       throw new Error(`house flow: ${JSON.stringify(done).slice(0, 200)}`);
     entries = await call(path, { token });
     console.log("Ventilation Pro entry: created");
-  } else {
-    console.log(`Ventilation Pro entry: ${entries[0].state}`);
   }
+  // Home Assistant answers the API while it is still setting up integrations: wait for ours.
+  for (let i = 0; entries[0].state !== "loaded" && i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    entries = await call(path, { token });
+  }
+  console.log(`Ventilation Pro entry: ${entries[0].state}`);
   return entries[0].entry_id;
 }
 

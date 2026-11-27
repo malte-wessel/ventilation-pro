@@ -32,6 +32,7 @@ when it would get too cold.
 
 | | |
 | --- | --- |
+| [Installing and removing](docs/installation.md) | Requirements, HACS, what a removal cleans up |
 | [How it works](docs/how-it-works.md) | When a room is due, when it says close, what it learns |
 | [Configuration](docs/configuration.md) | House settings and rooms, field by field |
 | [Entities](docs/entities.md) | What each room creates, states, attributes, actions |

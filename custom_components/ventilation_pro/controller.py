@@ -136,6 +136,11 @@ class RoomController:
         return area.name if area else None
 
     @property
+    def sources(self) -> tuple[str, ...]:
+        """Every entity the room reads, the outdoor sensors included."""
+        return (*self.layout.numbers, *self.layout.openings)
+
+    @property
     def learned(self) -> Learned:
         """What the room has learned so far."""
         return self.state.learned
@@ -154,8 +159,9 @@ class RoomController:
     @callback
     def async_start(self) -> None:
         """Follow the room's sources."""
-        sources = [*self.layout.numbers, *self.layout.openings]
-        self._unsubs.append(async_track_state_change_event(self.hass, sources, self._on_source))
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, list(self.sources), self._on_source)
+        )
         self.started = True
         self._evaluate()
 
@@ -175,7 +181,18 @@ class RoomController:
         """Forget what the room learned; it starts from the seeds again."""
         self.state.learned = Learned()
         self.state.rebound = None
-        self._evaluate()
+        if self.started:
+            self._evaluate()
+
+    async def async_forget(self) -> None:
+        """Forget everything the room knows, in memory and on disk; it is a new room again.
+
+        In memory too: until the entry reloads the room keeps evaluating, and would write what
+        it still knew back into the store.
+        """
+        self.state = RoomState()
+        self._replayed = False
+        await self._store.async_drop(self.room_id)
 
     async def async_learn_from_history(self) -> None:
         """Replace what the room learned by what the recorder's history teaches."""

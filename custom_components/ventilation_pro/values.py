@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import Any
 
 from homeassistant.const import STATE_ON
@@ -16,9 +17,10 @@ def number_of(entity_id: str, state: str, attributes: Mapping[str, Any]) -> floa
     """Return the number an entity reports; a climate's is its current temperature."""
     raw = attributes.get("current_temperature") if entity_id.startswith("climate.") else state
     try:
-        return float(raw)  # type: ignore[arg-type]
+        value = float(raw)  # type: ignore[arg-type]
     except TypeError, ValueError:
         return None  # unknown, unavailable, or not a number
+    return value if isfinite(value) else None  # some integrations report "nan"
 
 
 def opening_of(entity_id: str, state: str, *, tilts: bool) -> Opening | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
@@ -10,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from custom_components.ventilation_pro.const import DOMAIN
+from custom_components.ventilation_pro.store import VentilationStore
 from tests.python.conftest import (
     KITCHEN_WINDOW,
     Setup,
@@ -55,6 +57,26 @@ async def test_removing_the_integration_removes_everything(
     assert dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) == []
     assert DOMAIN not in hass_storage
     assert hass.states.get(ROOM) is None
+
+
+async def test_a_report_while_the_integration_is_removed_does_not_bring_the_store_back(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = await setup_house()
+    await advance(hass, freezer, 60)
+    flush = VentilationStore.async_flush
+
+    async def flush_then_report(store: VentilationStore) -> None:
+        await flush(store)
+        set_contact(hass, KITCHEN_WINDOW, is_open=True)  # a contact reports right then
+
+    with patch.object(VentilationStore, "async_flush", flush_then_report):
+        assert await hass.config_entries.async_remove(entry.entry_id)
+    await advance(hass, freezer, 120)
+    assert DOMAIN not in hass_storage
 
 
 async def test_removing_a_room_removes_its_device_entities_and_stored_state(

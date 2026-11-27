@@ -28,6 +28,7 @@ The definition of done is a green `scripts/check.sh` plus a line in `CHANGELOG.m
 | `config_flow.py` | House settings, options, the room subentry flow. |
 | `sensor.py`, `binary_sensor.py`, `entity.py` | Entities; they only read the controller. |
 | `services.py` | The actions on what rooms learned. |
+| `issues.py` | Repair issues for entities a room or the house uses that are gone. |
 
 The rule of thumb: **behaviour goes into the engine**, the Home Assistant side only feeds it and
 publishes its results. Engine tests run without Home Assistant and are fast; they are the place
@@ -42,6 +43,7 @@ for every new rule.
 | `tests/python/test_room.py` | Rooms in a real Home Assistant core: states and attributes as air, windows and time change; failing sensors; entity names. |
 | `tests/python/test_history.py` | Learning from a real recorder. |
 | `tests/python/test_services.py` | The actions. |
+| `tests/python/test_issues.py` | Repair issues for sources that are gone, and that unavailable or late ones are not. |
 | `tests/python/test_store.py`, `tests/fixtures/storage/` | Stored rooms load into the current shape. |
 | `tests/python/test_lifecycle.py` | Removing a room or the integration leaves nothing behind; learning and a running airing survive a restart; a newer store is refused. |
 

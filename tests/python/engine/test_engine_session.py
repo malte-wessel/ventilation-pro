@@ -162,3 +162,31 @@ def test_the_position_of_a_session_is_the_last_one_reported() -> None:
     mixed.append(session.mixed)
     assert positions == [Opening.UNKNOWN, Opening.TILTED, Opening.OPEN]
     assert mixed == [False, True]
+
+
+def test_an_airing_too_long_to_teach_anything_keeps_only_its_newest_sample() -> None:
+    room = Room()
+    room.at(0, rh=58.0, outdoor=19.0, outdoor_rh=60.0, window=True)
+    for minute in range(1, 63):
+        room.at(float(minute), rh=58.0, outdoor=19.0, outdoor_rh=60.0, window=True)
+    session = room.session()
+    assert session is not None
+    # An hour plus the two minutes after closing is kept: it may still be evidence.
+    assert len(session.samples) == 62
+    for minute in range(63, 600):
+        room.at(float(minute), rh=58.0, outdoor=19.0, outdoor_rh=60.0, window=True)
+    assert [sample.at for sample in session.samples] == [at(599)]
+
+
+def test_a_long_airing_still_tells_tilted_from_open_while_its_sensors_are_quiet() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    for minute in range(1, 65):
+        room.at(float(minute), excess=7.0, window=True)
+    session = room.session()
+    assert session is not None
+    assert [sample.at for sample in session.samples] == [at(64)]
+    # no report for a while: the newest sample still says how the air behaved
+    assert room.at(80, excess=7.0, window=True, stale=True).opening is Opening.TILTED
+    room.at(81, excess=7.0, window=True)
+    assert [sample.at for sample in session.samples] == [at(81)]

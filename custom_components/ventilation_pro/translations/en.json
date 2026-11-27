@@ -336,6 +336,16 @@
       "name": "Ventilation"
     }
   },
+  "issues": {
+    "outdoor_sources_missing": {
+      "title": "The outdoor sensors of Ventilation Pro are gone",
+      "description": "The house settings use outdoor sensors that no longer exist or are disabled: {entities}. Probably they were renamed or removed.\n\nWithout them no room can tell whether airing helps, so every room is unavailable. Open \"Configure\" on the integration page and pick them again."
+    },
+    "room_sources_missing": {
+      "title": "{room} uses entities that are gone",
+      "description": "{room} uses entities that no longer exist or are disabled: {entities}. Probably they were renamed or removed.\n\nOpen the room's \"Change room\" on the integration page and pick them again. Until then {room} works without them: a missing contact never opens, a missing sensor has no value."
+    }
+  },
   "services": {
     "reset_learning": {
       "name": "Reset learning",

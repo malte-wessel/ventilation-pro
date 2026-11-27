@@ -16,6 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 from .config_flow import VentilationProConfigFlow
 from .const import DOMAIN, SUBENTRY_ROOM
 from .controller import RoomController
+from .issues import SourceWatch
 from .services import async_setup_services
 from .store import VentilationStore
 
@@ -60,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VentilationConfigEntry) 
         for subentry_id, subentry in rooms_config.items()
     }
     entry.runtime_data = VentilationData(store, rooms)
+    watch = SourceWatch(hass, entry, rooms.values())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _learn(new_rooms: list[RoomController]) -> None:
@@ -71,10 +73,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: VentilationConfigEntry) 
         # Sensors and contacts of other integrations exist once HA has started.
         for room in rooms.values():
             room.async_start()
+        watch.async_start()
         if new_rooms := [room for room in rooms.values() if room.is_new]:
             entry.async_create_background_task(hass, _learn(new_rooms), f"{DOMAIN}_history")
 
     entry.async_on_unload(async_at_started(hass, _start))
+    entry.async_on_unload(watch.async_stop)
     for room in rooms.values():
         entry.async_on_unload(room.async_stop)
     # Options and rooms (subentries) change what exists: reload.
@@ -88,9 +92,16 @@ async def _async_entry_updated(hass: HomeAssistant, entry: VentilationConfigEntr
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VentilationConfigEntry) -> bool:
-    """Unload the platforms and save; the controllers stop through async_on_unload."""
+    """Unload the platforms, stop the rooms, then save.
+
+    The rooms stop before the last write: one that still evaluated afterwards would schedule
+    another write, which brings the store back after a removal and overwrites it after a reload.
+    """
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    await entry.runtime_data.store.async_flush()
+    if unloaded:
+        for room in entry.runtime_data.rooms.values():
+            room.async_stop()
+        await entry.runtime_data.store.async_flush()
     return unloaded
 
 

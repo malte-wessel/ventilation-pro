@@ -19,6 +19,9 @@ END_DELAY = timedelta(minutes=2)
 # After an airing the room does not ask for the next one this long: moisture comes back from walls
 # and furniture first, and the room should warm up again.
 DUE_PAUSE = timedelta(minutes=30)
+# An airing longer than this teaches nothing: by then the air has settled, or the window was
+# simply left open. Its samples are not kept either.
+MAX_EVIDENCE = timedelta(minutes=60)
 # The rebound is read from the first fresh sample in this window after closing.
 REBOUND_AFTER = timedelta(minutes=30)
 REBOUND_UNTIL = timedelta(minutes=45)

@@ -122,6 +122,9 @@ An airing teaches something only if it
 
 Every airing shows in the *last airing* sensor, whether it taught something or not.
 
+A window left open for hours cannot be evidence, so its measurements are not kept beyond the
+first hour.
+
 ### Learning from history
 
 When a room is added, the integration reads the recorder's last ten days of the room's sensors

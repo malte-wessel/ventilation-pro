@@ -336,6 +336,16 @@
       "name": "Lüften"
     }
   },
+  "issues": {
+    "outdoor_sources_missing": {
+      "title": "Die Außensensoren von Ventilation Pro sind weg",
+      "description": "Die Haus-Einstellungen nutzen Außensensoren, die es nicht mehr gibt oder die deaktiviert sind: {entities}. Vermutlich wurden sie umbenannt oder entfernt.\n\nOhne sie kann kein Raum sagen, ob Lüften hilft – alle Räume sind nicht verfügbar. Auf der Seite der Integration „Konfigurieren“ öffnen und sie neu auswählen."
+    },
+    "room_sources_missing": {
+      "title": "{room} nutzt Entitäten, die weg sind",
+      "description": "{room} nutzt Entitäten, die es nicht mehr gibt oder die deaktiviert sind: {entities}. Vermutlich wurden sie umbenannt oder entfernt.\n\nAuf der Seite der Integration beim Raum „Raum ändern“ öffnen und sie neu auswählen. Bis dahin arbeitet {room} ohne sie: Ein fehlender Kontakt öffnet nie, ein fehlender Sensor hat keinen Wert."
+    }
+  },
   "services": {
     "reset_learning": {
       "name": "Gelerntes zurücksetzen",
