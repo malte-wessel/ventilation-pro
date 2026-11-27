@@ -1,0 +1,160 @@
+"""Sessions: what counts as an airing, where it starts and ends, and what it collects."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from math import exp
+
+import pytest
+
+from custom_components.ventilation_pro.engine.model import Opening
+from tests.python.engine.support import Room, at
+
+SECOND = 1 / 60
+
+
+def test_a_session_ends_two_minutes_after_the_window_closed() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    room.at(5, excess=5.5, window=True)
+    room.at(5.5, excess=5.5)
+    room.at(7.4, excess=5.4)
+    assert room.session() is not None
+    assert room.last() is None
+    room.at(7.5, excess=5.4)
+    assert room.session() is None
+    last = room.last()
+    assert last is not None
+    assert last.closed_at == at(5.5)
+    assert last.minutes == 5.5
+    assert room.state.closed_at == at(5.5)
+
+
+def test_what_the_sensors_report_after_closing_still_belongs_to_the_airing() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    for minute in (1.0, 2.0, 3.0, 4.0):
+        room.at(minute, excess=7.0 - 0.2 * minute, window=True)
+    room.at(4.5, excess=6.2)
+    room.at(5.5, excess=5.6)  # the sensor catches up
+    room.at(7, excess=5.9)
+    assert room.state.learned.last is not None
+    assert room.state.learned.last.end_excess == pytest.approx(5.6)
+
+
+def test_a_contact_that_flaps_for_a_second_continues_the_session() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    for minute in (2.0, 4.0, 6.0, 8.0):
+        room.at(minute, excess=7.0 * exp(-0.03 * minute), window=True)
+    room.at(8.5, excess=5.5)
+    room.at(8.5 + SECOND, excess=5.5, window=True)
+    session = room.state.session
+    assert session is not None
+    assert session.opened_at == at(0)
+    assert session.closed_at is None
+    room.at(12, excess=5.0, window=True)
+    room.at(12.5, excess=5.0)
+    room.at(15, excess=5.0)
+    last = room.state.learned.last
+    assert last is not None
+    assert last.minutes == 12.5
+    assert last.start_excess == pytest.approx(7.0)
+    assert room.state.learned.open.sessions == 1
+
+
+def test_a_window_reopened_after_the_session_ended_is_a_new_airing() -> None:
+    room = Room()
+    room.airing(0, 5, excess=7.0, rate=0.06)
+    first = room.state.learned.last
+    room.airing(10, 4, excess=5.0, rate=0.06)
+    second = room.state.learned.last
+    assert first is not None
+    assert second is not None
+    assert second.closed_at == at(14)
+    assert second.start_excess == pytest.approx(5.0)
+    assert room.state.learned.open.sessions == 2
+
+
+def test_a_window_reopened_long_after_closing_starts_at_once() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    room.at(5, excess=6.0)
+    reopened = room.at(30, excess=6.5, window=True)  # nothing in between ended the first one
+    assert room.state.learned.last is not None
+    assert room.state.learned.last.closed_at == at(5)
+    assert room.state.session is not None
+    assert room.state.session.opened_at == at(30)
+    assert reopened.remaining_minutes == 8
+
+
+def test_an_opening_shorter_than_a_minute_is_ignored() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    room.at(59 * SECOND, excess=7.0)
+    room.at(5, excess=7.0)
+    assert room.state.session is None
+    assert room.state.learned.last is None
+    assert room.state.closed_at is None
+
+
+def test_short_openings_add_up_only_while_the_session_lasts() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    room.at(0.5, excess=7.0)
+    room.at(1, excess=7.0, window=True)  # reopened in time: the same session
+    room.at(1.6, excess=7.0)
+    room.at(4, excess=7.0)
+    last = room.state.learned.last
+    assert last is not None  # 30 s + 36 s open
+    assert last.minutes == 1.6
+
+
+def test_a_door_has_to_be_open_five_minutes_to_count() -> None:
+    room = Room()
+    room.at(0, excess=7.0, door=True)
+    room.at(4.9, excess=6.5)
+    room.at(8, excess=6.5)
+    assert room.last() is None
+    assert room.state.closed_at is None
+    room.at(10, excess=7.0, door=True)
+    for minute in (11.0, 12.0, 13.0, 14.0, 15.0):
+        room.at(minute, excess=7.0 * exp(-0.04 * (minute - 10)), door=True)
+    room.at(15.5, excess=5.6)
+    room.at(18, excess=5.6)
+    last = room.last()
+    assert last is not None
+    assert last.closed_at == at(15.5)
+    assert room.state.learned.open.sessions == 1
+
+
+def test_only_new_reports_are_samples() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    session = room.state.session
+    assert session is not None
+    assert session.start is not None
+    assert session.samples == []  # the air at the opening is the start, not a sample
+    room.at(1, excess=6.8, window=True)
+    room.at(2, excess=6.8, window=True, stale=True)  # reported long ago: not new
+    assert [sample.at for sample in session.samples] == [at(1)]
+    room.at(3, excess=6.5, window=True)
+    assert [sample.at for sample in session.samples] == [at(1), at(3)]
+    assert session.open_for(at(3)) == timedelta(minutes=3)
+
+
+def test_the_position_of_a_session_is_the_last_one_reported() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    session = room.state.session
+    assert session is not None
+    positions = [session.position]
+    room.at(1, excess=7.0, window=True, position=Opening.TILTED)
+    room.at(2, excess=7.0, window=True, position=Opening.TILTED)
+    positions.append(session.position)
+    mixed = [session.mixed]
+    room.at(3, excess=7.0, window=True, position=Opening.OPEN)
+    positions.append(session.position)
+    mixed.append(session.mixed)
+    assert positions == [Opening.UNKNOWN, Opening.TILTED, Opening.OPEN]
+    assert mixed == [False, True]

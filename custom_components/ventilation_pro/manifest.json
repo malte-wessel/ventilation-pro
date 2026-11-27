@@ -1,0 +1,15 @@
+{
+  "domain": "ventilation_pro",
+  "name": "Ventilation Pro",
+  "after_dependencies": ["recorder"],
+  "codeowners": ["@malte-wessel"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/malte-wessel/ventilation-pro",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/malte-wessel/ventilation-pro/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0-beta.1"
+}
