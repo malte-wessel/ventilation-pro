@@ -300,7 +300,8 @@ def _opened(
         on=climate.outdoor_temperature >= house.open_threshold,
         off=climate.outdoor_temperature < house.open_threshold - MILD_BAND,
     )
-    if session.mild:
+    if session.mild or session.needed_at is None:
+        # Mild outdoors, or a window opened in a room that needed no airing: it is just open.
         return _result(air, State.OPEN, opening=opening)
     # The target and the limit refer to the room as it was when the window opened: the air cools
     # while airing and warms up again afterwards.
@@ -308,7 +309,9 @@ def _opened(
     limit = limit_minutes(house, learned, start.temperature, climate.outdoor_temperature)
     glass = _glass(config, air.inputs, start.temperature, climate.outdoor_temperature)
     end = end_excess(config, learned, climate, start, glass)
-    elapsed = (now - session.opened_at).total_seconds() / 60
+    # Counted from when the airing had a point: a room that turns humid with its window already
+    # open (a shower) gets its minutes from then, not a "close" at once.
+    elapsed = (now - session.needed_at).total_seconds() / 60
     to_limit = limit - elapsed
     to_target = None
     if not climate.fresh:
@@ -348,10 +351,19 @@ def evaluate(
 ) -> Evaluation:
     """Decide what the room recommends.
 
-    Updates what `state` holds across thresholds (humid, at risk of condensation, mild weather).
+    Updates what `state` holds across thresholds (humid, at risk of condensation, mild weather)
+    and since when the running session has a reason to be an airing.
     """
     air = _assess(config, state, inputs, climate)
     session = state.session
+    if (
+        session is not None
+        and session.stretch_at is not None
+        and session.needed_at is None
+        and air.reason is not Reason.NONE
+    ):
+        # Noted for doors that do not show yet as well: their minutes count from the opening.
+        session.needed_at = now
     # A door that just opened still counts as closed.
     if session is None or session.stretch_at is None or not session.shows(now):
         return _closed(config, state, air, now)

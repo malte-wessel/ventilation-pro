@@ -40,11 +40,11 @@ def stored(state: RoomState, **kwargs: Any) -> Any:
     return room_to_dict(state, **{**options, **kwargs})
 
 
-async def test_a_1_2_store_loads_and_drops_rooms_that_are_gone(
+async def test_a_1_3_store_loads_and_drops_rooms_that_are_gone(
     hass: HomeAssistant, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
 ) -> None:
     freezer.move_to("2026-01-10T08:03:00+00:00")
-    hass_storage[DOMAIN] = json.loads((FIXTURES / "v1_2.json").read_text())
+    hass_storage[DOMAIN] = json.loads((FIXTURES / "v1_3.json").read_text())
     store = VentilationStore(hass)
     await store.async_load({"room_a"})
     assert store.downtime == timedelta(minutes=1)
@@ -73,8 +73,24 @@ async def test_a_1_2_store_loads_and_drops_rooms_that_are_gone(
     assert session.count == 2
     assert session.seconds == {(2, False): 60.0}
     assert len(session.samples) == 1
+    assert session.needed_at == T0 + timedelta(minutes=4)  # it turned humid while open
     assert state.rebound == Rebound(datetime(2026, 1, 9, 7, 35, tzinfo=UTC), 7.0, 5.2)
     assert state.closed_at == datetime(2026, 1, 9, 7, 35, tzinfo=UTC)
+
+
+async def test_a_1_2_store_is_migrated(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    hass_storage[DOMAIN] = json.loads((FIXTURES / "v1_2.json").read_text())
+    store = VentilationStore(hass)
+    await store.async_load({"room_a", "room_gone"})
+    assert hass_storage[DOMAIN]["minor_version"] == 3
+    state = state_from_dict(store.room("room_a"))
+    session = state.session
+    assert session is not None
+    # 1.2 counted down for every open window: an airing running during the update goes on
+    assert session.needed_at == session.opened_at == T0
+    assert session.count == 2
+    assert state.learned.rates[2].open == Cluster(0.07, 3)  # the rest is untouched
+    assert state_from_dict(store.room("room_gone")).session is None
 
 
 async def test_a_1_1_store_is_migrated(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
@@ -132,6 +148,7 @@ def test_a_state_survives_the_round_trip() -> None:
             ],
             position=Opening.TILTED,
             mixed=True,
+            needed_at=T0 + timedelta(seconds=20),
             done_at=T0 + timedelta(seconds=60),
             count=2,
             covered=True,

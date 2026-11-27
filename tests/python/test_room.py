@@ -153,13 +153,38 @@ async def test_a_front_door_is_no_airing_until_it_stays_open(
 ) -> None:
     await setup_house()
     hall = "sensor.hall_ventilation"
+    set_air(hass, "hall", humidity=63.0)
     set_contact(hass, FRONT_DOOR, is_open=True)
     await hass.async_block_till_done()
-    assert state(hass, hall).state == "idle"
+    assert state(hass, hall).state == "due"  # a door that just opened counts as closed
     await advance(hass, freezer, 4 * 60 + 30)
-    assert state(hass, hall).state == "idle"
+    assert state(hass, hall).state == "due"
     await advance(hass, freezer, 30)
-    assert state(hass, hall).state == "close"  # five minutes open in a dry room
+    room = state(hass, hall)
+    assert room.state == "airing"  # five minutes open
+    assert room.attributes["remaining_minutes"] == 3  # of the eight at 0 °C
+
+
+async def test_a_window_opened_in_a_room_that_needs_no_airing_is_just_open(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup_house()
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    for _ in range(4):  # no countdown, and no "close" after the minimum or the limit
+        room = state(hass, ROOM)
+        assert room.state == "open"
+        assert room.attributes["remaining_minutes"] is None
+        assert room.attributes["waiting_for"] is None
+        await advance(hass, freezer, 4 * 60)
+    # the room turns humid with the window open: now it is an airing, counted from here
+    set_air(hass, "kitchen", humidity=64.0)
+    await hass.async_block_till_done()
+    room = state(hass, ROOM)
+    assert room.state == "airing"
+    assert room.attributes["remaining_minutes"] == 8
+    await advance(hass, freezer, 8 * 60)
+    assert state(hass, ROOM).state == "close"
 
 
 async def test_the_house_settings_reach_the_rooms(hass: HomeAssistant, setup_house: Setup) -> None:
@@ -256,17 +281,14 @@ async def test_a_quiet_room_keeps_its_state_but_stale_values_do_not_end_an_airin
     await advance(hass, freezer, 3 * 3600)  # no report for hours
     assert state(hass, ROOM).state == "due"
 
-    # A dry room: with fresh values an open window could close after three minutes …
-    set_air(hass, "hall", humidity=40.0)
-    await hass.async_block_till_done()
-    await advance(hass, freezer, 3600)
-    # … but these are an hour old, so only the limit ends the airing.
-    set_contact(hass, FRONT_DOOR, is_open=True)
+    # The kitchen is aired. Its values are hours old, so nothing says how dry it has become:
+    # only the limit ends the airing.
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
     await hass.async_block_till_done()
     await advance(hass, freezer, 6 * 60)
-    hall = state(hass, "sensor.hall_ventilation")
-    assert hall.state == "airing"
-    assert hall.attributes["waiting_for"] == "limit"
+    kitchen = state(hass, ROOM)
+    assert kitchen.state == "airing"
+    assert kitchen.attributes["waiting_for"] == "limit"
 
 
 # --- room temperature and several sensors -------------------------------------------------------
@@ -630,7 +652,7 @@ async def test_a_contact_that_is_removed_counts_as_closed(
     await setup_house()
     set_contact(hass, KITCHEN_WINDOW, is_open=True)
     await hass.async_block_till_done()
-    assert state(hass, ROOM).state == "airing"
+    assert state(hass, ROOM).state == "open"
     hass.states.async_remove(KITCHEN_WINDOW)
     await hass.async_block_till_done()
     assert state(hass, ROOM).state == "idle"

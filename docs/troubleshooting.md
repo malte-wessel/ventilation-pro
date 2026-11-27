@@ -31,10 +31,17 @@ Also check the 30 minutes after an airing: the room does not ask again in that t
 Lower the room's glass factor by 0.05. Roof windows and panes behind curtains are colder than the
 default assumes.
 
+## A window is open, but there is no countdown
+
+The room needed no airing when the window opened: it would not have been `due` with its windows
+closed. The state is `open` then, as in mild weather. A countdown starts if the room turns humid
+while the window is open.
+
 ## It says "close" after three minutes
 
-The room had already reached its target when the window opened – it was not due – or the outdoor
-air is as wet as the room's and airing gains nothing. Three minutes is the shortest airing.
+The room was due, but had already reached its target when the window opened, or it became so dry
+during the airing that the outdoor air has nothing more to take. Three minutes is the shortest
+airing.
 
 ## Airings end earlier than the table in the house settings says
 

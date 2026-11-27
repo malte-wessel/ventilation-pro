@@ -13,9 +13,9 @@ in the area *Kitchen*.
 | --- | --- |
 | `idle` | No airing needed (or the room was aired in the last 30 minutes). |
 | `due` | Airing recommended. |
-| `airing` | A window is open; keep it open. |
+| `airing` | A window is open in a room that needed airing; keep it open. |
 | `close` | Close the window: the target or the limit is reached. |
-| `open` | A window is open and it is mild outside: no countdown. |
+| `open` | A window is open and there is nothing to count down: it is mild outside, or the room needed no airing. |
 
 | Attribute | Values | Meaning |
 | --- | --- | --- |

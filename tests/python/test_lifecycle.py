@@ -57,7 +57,7 @@ def stored_room(**overrides: Any) -> dict[str, Any]:
     return {**room, **overrides}
 
 
-def store_of(rooms: dict[str, dict[str, Any]], *, minor: int = 2) -> dict[str, Any]:
+def store_of(rooms: dict[str, dict[str, Any]], *, minor: int = 3) -> dict[str, Any]:
     """The store file with these rooms."""
     data = {"rooms": rooms, "saved_at": None}
     return {"version": 1, "minor_version": minor, "key": DOMAIN, "data": data}
@@ -383,7 +383,7 @@ async def test_a_store_from_an_older_minor_version_is_migrated(
     }
     await setup_house(entry)
     assert entry.state is ConfigEntryState.LOADED
-    assert hass_storage[DOMAIN]["minor_version"] == 2
+    assert hass_storage[DOMAIN]["minor_version"] == 3
     set_air(hass, "kitchen", humidity=63.0)
     await hass.async_block_till_done()
     assert hass.states.get(ROOM).attributes["minutes"] == 5  # type: ignore[union-attr]

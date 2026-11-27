@@ -46,7 +46,14 @@ and `high` from 70 % or with the dew point 2 K above the pane.
 
 ## While a window is open
 
-Below the *no countdown* temperature (15 °C outdoors) an open window is an **airing**:
+A window opened in a room that needs no airing is simply `open`: no countdown, no `close`. That
+is every room that would not be `due` with its windows closed – dry enough, or the outdoor air
+too wet to help. The integration then has nothing to say about that window; reminding you of a
+window left open in winter is a matter for whatever controls your heating.
+
+If the room had a reason to be aired – it was due, or it is in the half hour after an airing and
+still humid – and it is below the *no countdown* temperature (15 °C outdoors), the open window
+is an **airing**:
 
 | State | Meaning |
 | --- | --- |
@@ -74,7 +81,11 @@ What ends an airing is in `waiting_for`:
 If the outdoor air holds as much water as the room's, or more, there is nothing to gain: the
 room says `close` after the three minutes, whatever the limit.
 
-From 15 °C outdoors an open window is simply `open`: no countdown, no `close`.
+From 15 °C outdoors an open window is `open` as well, whatever the room's air.
+
+A room that turns humid while its window is already open – a shower with the bathroom window
+open – becomes an airing at that moment, and its minutes count from then. Once a session has
+been an airing it stays one: it ends with `close`, not by dropping back to `open`.
 
 ### After closing
 

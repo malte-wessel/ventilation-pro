@@ -189,6 +189,7 @@ def _session_to_dict(session: Session) -> dict[str, Any]:
         "samples": [_sample_to_dict(sample) for sample in session.samples] if keep else [],
         "position": str(session.position),
         "mixed": session.mixed,
+        "needed_at": _iso(session.needed_at),
         "done_at": _iso(session.done_at),
         "count": session.count,
         "covered": session.covered,
@@ -212,6 +213,7 @@ def _session_from_dict(data: dict[str, Any]) -> Session:
         samples=[_sample_from_dict(sample) for sample in data["samples"]],
         position=Opening(data["position"]),
         mixed=data["mixed"],
+        needed_at=_dt(data["needed_at"]),
         done_at=_dt(data["done_at"]),
         count=data["count"],
         covered=data["covered"],
@@ -313,6 +315,10 @@ def _migrate_room(room: dict[str, Any], minor: int) -> None:
             room[key] = False
         room["openings"] = {}
         room["closed_covers"] = []
+    if minor < 3 and room.get("session"):
+        # 1.3: a session knows since when its room needed airing. Before, every open window
+        # counted down: a session that is running during the update keeps doing so.
+        room["session"]["needed_at"] = room["session"]["opened_at"]
 
 
 class _Storage(Store[StoreData]):

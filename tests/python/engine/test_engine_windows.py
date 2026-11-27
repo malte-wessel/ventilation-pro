@@ -142,7 +142,7 @@ def test_a_flap_does_not_change_how_many_windows_were_open() -> None:
 
 
 def test_a_window_behind_a_closed_cover_is_an_airing_of_its_own_kind() -> None:
-    opened = Room().at(0, excess=7.0, window=True, covered=True)
+    opened = Room().at(0, rh=63.0, window=True, covered=True)
     assert opened.state is State.AIRING
     assert opened.opening is Opening.COVERED
     room = Room()

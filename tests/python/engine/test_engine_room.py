@@ -338,12 +338,12 @@ def test_the_target_is_fixed_at_the_room_as_it_was_when_the_window_opened() -> N
 
 def test_the_limit_closes_a_room_that_does_not_reach_its_target() -> None:
     room = Room()
-    opened = room.at(0, excess=7.3, outdoor=-2.0, window=True)
+    opened = room.at(0, rh=63.0, outdoor=-2.0, window=True)
     assert opened.state is State.AIRING
     assert opened.waiting_for is WaitingFor.LIMIT
     assert opened.remaining_minutes == 6
-    assert room.at(5.5, excess=7.2, outdoor=-2.0, window=True).remaining_minutes == 1
-    assert room.at(6, excess=7.2, outdoor=-2.0, window=True).state is State.CLOSE
+    assert room.at(5.5, rh=62.5, outdoor=-2.0, window=True).remaining_minutes == 1
+    assert room.at(6, rh=62.5, outdoor=-2.0, window=True).state is State.CLOSE
 
 
 def test_an_unreachable_target_waits_for_the_limit() -> None:
@@ -356,14 +356,62 @@ def test_an_unreachable_target_waits_for_the_limit() -> None:
     assert room.at(20, rh=64.0, outdoor=12.0, outdoor_rh=85.0, window=True).state is State.CLOSE
 
 
-def test_a_window_opened_in_a_dry_room_closes_after_the_minimum() -> None:
+def test_a_window_opened_in_a_room_that_needs_no_airing_is_just_open() -> None:
     room = Room()
-    opened = room.at(0, excess=3.0, window=True)
-    assert opened.state is State.AIRING
-    assert opened.waiting_for is WaitingFor.MIN_TIME
-    assert opened.remaining_minutes == 3
-    assert room.at(2.5, excess=3.0, window=True).remaining_minutes == 1
-    assert room.at(3, excess=3.0, window=True).state is State.CLOSE
+    opened = room.at(0, rh=49.0, window=True)
+    assert opened.state is State.OPEN
+    assert opened.remaining_minutes is None
+    assert opened.waiting_for is None
+    assert opened.target is None
+    # no countdown after the minimum, none after the limit, never "close"
+    states = {room.at(m, rh=48.0, window=True).state for m in (2.0, 3.0, 4.0, 8.0, 30.0, 120.0)}
+    assert states == {State.OPEN}
+    assert room.at(121, rh=48.0).state is State.IDLE
+
+
+def test_a_room_between_target_and_trigger_needs_no_airing_either() -> None:
+    # 58 % is above the 55 % an airing aims for, but the room did not ask for one: it says
+    # "no airing needed" while closed, so an open window gets no instructions.
+    room = Room()
+    assert room.at(0, rh=58.0).state is State.IDLE
+    assert room.at(1, rh=58.0, window=True).state is State.OPEN
+    assert room.at(9, rh=57.0, window=True).state is State.OPEN
+
+
+def test_a_room_that_turns_humid_with_the_window_open_gets_its_minutes_from_then() -> None:
+    # A shower with the bathroom window open: the countdown starts when the room becomes
+    # humid, not a "close" at once because the window has been open for a while.
+    room = Room()
+    assert room.at(0, rh=50.0, window=True).state is State.OPEN
+    assert room.at(20, rh=55.0, window=True).state is State.OPEN
+    humid = room.at(21, rh=66.0, window=True)
+    assert humid.state is State.AIRING
+    assert humid.remaining_minutes == 8  # the whole limit at 0 °C
+    assert room.at(25, rh=64.0, window=True).remaining_minutes == 4
+    done = room.at(29, rh=63.0, window=True)
+    assert done.state is State.CLOSE
+    # and once it was an airing it stays one: no dropping back to "open" as the room dries
+    assert room.at(30, rh=50.0, window=True).state is State.CLOSE
+
+
+def test_a_room_in_its_pause_after_an_airing_still_counts_down_when_opened_again() -> None:
+    room = Room()
+    room.at(0, rh=63.0, window=True)
+    room.at(6, rh=62.0)
+    assert room.at(15, rh=62.0).state is State.IDLE  # it just aired, but it is still humid
+    again = room.at(16, rh=62.0, window=True)
+    assert again.state is State.AIRING
+    assert again.remaining_minutes == 8
+
+
+def test_a_humid_room_opened_in_mild_weather_closes_when_it_turns_cold() -> None:
+    room = Room()
+    assert room.at(0, rh=65.0, outdoor=17.0, outdoor_rh=60.0, window=True).state is State.OPEN
+    assert room.at(90, rh=55.0, outdoor=13.0, outdoor_rh=60.0, window=True).state is State.CLOSE
+    # a room that needed nothing stays open when it turns cold
+    room = Room()
+    assert room.at(0, rh=50.0, outdoor=17.0, outdoor_rh=60.0, window=True).state is State.OPEN
+    assert room.at(90, rh=50.0, outdoor=13.0, outdoor_rh=60.0, window=True).state is State.OPEN
 
 
 def test_a_target_reached_early_still_waits_for_the_minimum() -> None:
@@ -610,16 +658,15 @@ def test_a_dew_point_far_above_the_pane_does_not_flip_the_stage() -> None:
 # --- airing that does not help ------------------------------------------------------------------
 
 
-def test_a_window_open_to_wetter_air_is_not_an_airing_to_keep_up() -> None:
-    # A rainy autumn day: the outdoor air holds more water than the room's.
+def test_a_window_open_to_wetter_air_is_not_an_airing() -> None:
+    # A rainy autumn day: the outdoor air holds more water than the room's. Airing gains
+    # nothing, so there is nothing to count down.
     room = Room()
     weather = {"temperature": 21.0, "outdoor": 14.0, "outdoor_rh": 95.0}
-    opened = room.at(0, rh=60.0, window=True, **weather)
-    assert opened.climate.excess < 0
-    assert opened.state is State.AIRING
-    assert opened.waiting_for is WaitingFor.MIN_TIME
-    assert opened.remaining_minutes == 3
-    assert room.at(3, rh=60.5, window=True, **weather).state is State.CLOSE
+    opened = room.at(0, rh=62.0, window=True, **weather)
+    assert opened.climate.excess < 1.5
+    assert opened.state is State.OPEN
+    assert room.at(30, rh=63.0, window=True, **weather).state is State.OPEN
 
 
 def test_an_airing_ends_when_the_room_is_as_dry_as_the_outdoor_air_lets_it() -> None:

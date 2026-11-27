@@ -79,9 +79,9 @@ def test_a_window_reopened_after_the_session_ended_is_a_new_airing() -> None:
 
 def test_a_window_reopened_long_after_closing_starts_at_once() -> None:
     room = Room()
-    room.at(0, excess=7.0, window=True)
-    room.at(5, excess=6.0)
-    reopened = room.at(30, excess=6.5, window=True)  # nothing in between ended the first one
+    room.at(0, rh=63.0, window=True)
+    room.at(5, rh=62.0)
+    reopened = room.at(30, rh=62.5, window=True)  # nothing in between ended the first one
     assert room.state.learned.last is not None
     assert room.state.learned.last.closed_at == at(5)
     assert room.state.session is not None

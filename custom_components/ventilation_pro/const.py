@@ -12,7 +12,7 @@ SUBENTRY_ROOM: Final = "room"
 STORAGE_KEY: Final = DOMAIN
 # Major: breaking shape changes; minor: additive ones. Both migrate in store.py.
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 2
+STORAGE_MINOR_VERSION: Final = 3
 # The store is written this long after something a room keeps has changed – what it learned, a
 # session that started or ended – and no more often.
 SAVE_DELAY_SECONDS: Final = 30

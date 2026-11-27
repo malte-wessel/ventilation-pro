@@ -236,6 +236,10 @@ class Session:
     samples: list[Sample] = field(default_factory=list)
     position: Opening = Opening.UNKNOWN  # what a contact that knows tilted from open says
     mixed: bool = False  # that position changed between tilted and open
+    # Since when the room has a reason to be aired during this session: when the window opened
+    # if it was due then, later if it became humid with the window open, None if it never has.
+    # Without one an open window is just open – no countdown, no "close".
+    needed_at: datetime | None = None
     done_at: datetime | None = None  # when the room first said "close"; it stays with that
     count: int = 1  # how many windows are open right now …
     covered: bool = False  # … and whether every one of them sits behind a closed cover
