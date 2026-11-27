@@ -11,8 +11,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ventilation_pro.const import DOMAIN
-from tests.python.conftest import Setup, house_entry, room_id, set_air
-from tests.python.test_lifecycle import store_of, stored_room
+from tests.python.conftest import Setup, house_entry, room_id, set_air, store_of, stored_room
 
 
 async def learned_house(

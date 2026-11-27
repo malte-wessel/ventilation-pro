@@ -41,7 +41,7 @@ from .model import (
     WaitingFor,
 )
 from .psychro import absolute_humidity, dew_point, glass_temperature, saturation_pressure
-from .session import advance
+from .session import advance, as_sample
 
 _MIN_MINUTES = MIN_AIRING.total_seconds() / 60
 
@@ -121,19 +121,26 @@ def limit_minutes(
     return max(limit, floor(_MIN_MINUTES))
 
 
-def end_excess(
-    config: RoomConfig, learned: Learned, climate: Climate, start: Climate, glass: float
+def end_excess(  # noqa: PLR0913 – the settings, the air now, before and at its wettest
+    config: RoomConfig,
+    learned: Learned,
+    climate: Climate,
+    start: Climate,
+    glass: float,
+    *,
+    wettest: float,
 ) -> float | None:
     """Return the excess at which an airing has done its job; None if airing cannot get there.
 
     The room is aired enough when its highest relative humidity would read the target, and when
-    the dew point lies a margin below the pane. Both are taken relative to the air at the
-    `start` of the airing, measured where it was measured: the same water reads as a different
+    the dew point lies a margin below the pane. Both are set for the air at the `start` – before
+    the window opened – measured where it was measured: the same water reads as a different
     relative humidity at another temperature, so a target computed for the room's temperature
-    could already be met at a sensor on a cold wall that still reads humid.
+    could already be met at a sensor on a cold wall that still reads humid, and one computed
+    for a sensor the open window has cooled would be far too low once the room is warm again.
 
     Part of the removed moisture comes back from walls and furniture, so the airing has to go
-    below the target by that share.
+    below the target by that share of what it removes, counted from the `wettest` excess.
     """
     house = config.house
     by_humidity = house.rh_target / start.humidity
@@ -146,17 +153,17 @@ def end_excess(
     if target < MIN_TARGET:
         return None
     share = SEED_REBOUND if learned.rebound is None else learned.rebound
-    end = (target - share * start.excess) / (1 - share)
+    end = (target - share * max(wettest, target)) / (1 - share)
     return end if end > MIN_TARGET else None
 
 
-def _opening(learned: Learned, session: Session, now: datetime) -> Opening:
+def _opening(learned: Learned, session: Session, outdoor: float, now: datetime) -> Opening:
     """Tell how the windows are open: from contact and covers, else from how fast the air dries."""
     if session.now is not Opening.UNKNOWN:
         return session.now
     # Measured from the wettest air of the airing: a room that turned humid with its window
     # already open has not been drying since the window opened.
-    reference = session.aim or session.start
+    reference = session.peak or (as_sample(session.start) if session.start else None)
     latest = next((sample for sample in reversed(session.samples) if sample.fresh), None)
     if reference is None or latest is None or reference.excess < MIN_START:
         return Opening.UNKNOWN
@@ -167,8 +174,9 @@ def _opening(learned: Learned, session: Session, now: datetime) -> Opening:
         return Opening.TILTED  # no drier after minutes: hardly any exchange
     minutes = (latest.at - since).total_seconds() / 60
     observed = log(reference.excess / max(latest.excess, MIN_TARGET)) / minutes
-    delta = reference.temperature - reference.outdoor_temperature
-    return classify(learned, reference_rate(observed, delta), session.count)
+    return classify(
+        learned, reference_rate(observed, reference.temperature - outdoor), session.count
+    )
 
 
 class _Air(NamedTuple):
@@ -196,16 +204,29 @@ def _glass(config: RoomConfig, inputs: Inputs, room_temperature: float, outdoor:
     return glass_temperature(outdoor, room_temperature, factor)
 
 
-def _assess(config: RoomConfig, state: RoomState, inputs: Inputs, climate: Climate) -> _Air:
-    """Judge the air, and remember on which side of each threshold the room is."""
+def _assess(
+    config: RoomConfig, state: RoomState, inputs: Inputs, climate: Climate, before: Climate | None
+) -> _Air:
+    """Judge the air, and remember on which side of each threshold the room is.
+
+    While a window is open, `before` is the air from before it opened, and the room is judged
+    as its air would read at that temperature. A sensor under an open window cools within
+    minutes: the same water then reads as a higher relative humidity, and the pane estimated
+    from the room's temperature gets colder, without the room being any wetter or its walls any
+    colder. Once the window is closed the room warms up again and reads as judged here.
+    """
     house = config.house
-    glass = _glass(config, inputs, climate.temperature, climate.outdoor_temperature)
+    humidity, temperature = climate.humidity, climate.temperature
+    if before is not None:
+        warm = climate.absolute_humidity / before.absolute_humidity * before.humidity
+        humidity, temperature = min(warm, 100.0), before.temperature
+    glass = _glass(config, inputs, temperature, climate.outdoor_temperature)
     above_glass = climate.dew_point - glass
     state.humid = _hold(
         state.humid,
-        on=climate.humidity >= house.rh_trigger,
+        on=humidity >= house.rh_trigger,
         # At the latest at the target: an airing that reached it has to end the reason for it.
-        off=climate.humidity < house.rh_trigger - RH_BAND or climate.humidity <= house.rh_target,
+        off=humidity < house.rh_trigger - RH_BAND or humidity <= house.rh_target,
     )
     state.condensing = _hold(
         state.condensing,
@@ -220,8 +241,8 @@ def _assess(config: RoomConfig, state: RoomState, inputs: Inputs, climate: Clima
     )
     state.very_humid = _hold(
         state.very_humid,
-        on=climate.humidity >= RH_HIGH,
-        off=climate.humidity < RH_HIGH - RH_BAND,
+        on=humidity >= RH_HIGH,
+        off=humidity < RH_HIGH - RH_BAND,
     )
     state.dripping = _hold(
         state.dripping,
@@ -274,7 +295,7 @@ def _closed(config: RoomConfig, state: RoomState, air: _Air, now: datetime) -> E
     learned, climate = state.learned, air.climate
     delta = climate.temperature - climate.outdoor_temperature
     limit = limit_minutes(config.house, learned, climate.temperature, climate.outdoor_temperature)
-    end = end_excess(config, learned, climate, climate, air.glass)
+    end = end_excess(config, learned, climate, climate, air.glass, wettest=climate.excess)
     minutes = limit
     if end is not None:
         rate = rate_at(cluster_rate(learned, Opening.OPEN, air.inputs.windows), delta)
@@ -293,7 +314,7 @@ def _opened(
 ) -> Evaluation:
     """Keep airing, or say "close" once the target or the limit is reached."""
     house, climate = config.house, air.climate
-    opening = _opening(learned, session, now)
+    opening = _opening(learned, session, climate.outdoor_temperature, now)
     session.mild = _hold(
         session.mild,
         on=climate.outdoor_temperature >= house.open_threshold,
@@ -302,12 +323,12 @@ def _opened(
     if session.mild or session.needed_at is None:
         # Mild outdoors, or a window opened in a room that needed no airing: it is just open.
         return _result(air, State.OPEN, opening=opening)
-    # The target and the limit refer to the room as it was when the airing began – the wettest
-    # air since: the air cools while airing and warms up again afterwards.
-    start = session.aim or climate
+    # The target and the limit refer to the room as it was before the window opened: the air
+    # cools while airing and warms up again afterwards.
+    start = session.start or climate
+    wettest = session.peak.excess if session.peak else climate.excess
     limit = limit_minutes(house, learned, start.temperature, climate.outdoor_temperature)
-    glass = _glass(config, air.inputs, start.temperature, climate.outdoor_temperature)
-    end = end_excess(config, learned, climate, start, glass)
+    end = end_excess(config, learned, climate, start, air.glass, wettest=wettest)
     # Counted from when the airing had a point: a room that turns humid with its window already
     # open (a shower) gets its minutes from then, not a "close" at once.
     elapsed = (now - session.needed_at).total_seconds() / 60
@@ -347,21 +368,27 @@ def _opened(
 
 def _note_need(session: Session, air: _Air, now: datetime) -> None:
     """Keep track of whether the open window is an airing, since when, and of which air."""
-    if air.reason is not Reason.NONE:
-        if session.needed_at is None:
+    climate = air.climate
+    needs = air.reason is not Reason.NONE
+    if session.needed_at is None:
+        if needs:
             session.needed_at = now
-            session.aim = air.climate
-    elif (
-        session.needed_at is not None
-        and session.needed_at > session.opened_at
-        and now - session.needed_at < MIN_AIRING
-    ):
-        # The window had been open for a while when the room seemed to need airing – and a
-        # moment later it does not: one stray reading, not a shower. It is just open again.
-        session.needed_at = session.aim = None
-    if session.aim is not None and air.climate.excess > session.aim.excess + MAX_RISE:
+            session.peak = as_sample(climate)
+            # Due when the window opened: an airing, however fast the room dries. Humid only
+            # later: an airing once the next report agrees.
+            session.settled = not session.judged
+    elif not session.settled and session.peak is not None and climate.at > session.peak.at:
+        if needs:
+            session.settled = True
+        else:
+            # The window had been open for a while when one reading made the room look humid,
+            # and the next one does not: a stray value, not a shower. It is just open again –
+            # also if it has been told to close in the meantime.
+            session.needed_at = session.peak = session.done_at = None
+    session.judged = True
+    if session.peak is not None and climate.excess > session.peak.excess + MAX_RISE:
         # Clearly wetter than it was (a shower, not a sensor's wobble): that is what has to go.
-        session.aim = air.climate
+        session.peak = as_sample(climate)
 
 
 def evaluate(
@@ -370,15 +397,15 @@ def evaluate(
     """Decide what the room recommends.
 
     Updates what `state` holds across thresholds (humid, at risk of condensation, mild weather)
-    and since when the running session has a reason to be an airing.
+    and what the running session knows about being an airing.
     """
-    air = _assess(config, state, inputs, climate)
     session = state.session
-    if session is not None and session.stretch_at is not None:
-        # Also for doors that do not show yet: their minutes count from the opening.
-        _note_need(session, air, now)
-    # A door that just opened still counts as closed.
-    if session is None or session.stretch_at is None or not session.shows(now):
+    if session is None or session.stretch_at is None:
+        return _closed(config, state, _assess(config, state, inputs, climate, None), now)
+    air = _assess(config, state, inputs, climate, session.start)
+    # Also for doors that do not show yet: their minutes count from the opening.
+    _note_need(session, air, now)
+    if not session.shows(now):  # a door that just opened still counts as closed
         return _closed(config, state, air, now)
     return _opened(config, state.learned, session, air, now)
 

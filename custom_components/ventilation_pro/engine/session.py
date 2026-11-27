@@ -8,7 +8,8 @@ from .learn import conclude, settle
 from .model import END_DELAY, MAX_EVIDENCE, Climate, Inputs, Opening, RoomState, Sample, Session
 
 
-def _sample(climate: Climate) -> Sample:
+def as_sample(climate: Climate) -> Sample:
+    """Return what a session keeps of the air at one moment."""
     return Sample(
         at=climate.at,
         excess=climate.excess,
@@ -47,9 +48,9 @@ def _observe(session: Session, position: Opening, climate: Climate | None) -> No
     # humidity that arrive at the same moment are one report: the second completes the first.
     newest = session.samples[-1].at if session.samples else session.opened_at
     if climate.at > newest:
-        session.samples.append(_sample(climate))
+        session.samples.append(as_sample(climate))
     elif session.samples and climate.at == newest:
-        session.samples[-1] = _sample(climate)
+        session.samples[-1] = as_sample(climate)
     # A window left open for hours would collect – and store – thousands of samples that can
     # no longer teach anything; the newest one is enough to tell tilted from open. An airing of
     # just under the maximum still gets its samples from the minutes after closing.

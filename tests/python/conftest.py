@@ -136,3 +136,37 @@ def setup_house(hass: HomeAssistant) -> Setup:
         return entry
 
     return _setup
+
+
+def stored_room(**overrides: Any) -> dict[str, Any]:
+    """A stored room that has learned a fast rate with one window open."""
+    nothing = {"rate": 0.0, "sessions": 0}
+    learned = {
+        "rates": {
+            "1": {"open": {"rate": 0.06, "sessions": 3}, "tilted": nothing, "covered": nothing}
+        },
+        "rebound": 0.2,
+        "drop": None,
+        "days": 2,
+        "last_day": "2026-01-09",
+        "last": None,
+    }
+    room: dict[str, Any] = {
+        "replayed": True,
+        "learned": learned,
+        "session": None,
+        "rebound": None,
+        "closed_at": None,
+        "humid": False,
+        "condensing": False,
+        "helps": False,
+        "openings": {},
+        "closed_covers": [],
+    }
+    return {**room, **overrides}
+
+
+def store_of(rooms: dict[str, dict[str, Any]], *, minor: int = 3) -> dict[str, Any]:
+    """The store file with these rooms."""
+    data = {"rooms": rooms, "saved_at": None}
+    return {"version": 1, "minor_version": minor, "key": DOMAIN, "data": data}

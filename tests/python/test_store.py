@@ -9,6 +9,7 @@ from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
+import pytest
 
 from custom_components.ventilation_pro.const import DOMAIN
 from custom_components.ventilation_pro.engine.model import (
@@ -74,8 +75,9 @@ async def test_a_1_3_store_loads_and_drops_rooms_that_are_gone(
     assert session.seconds == {(2, False): 60.0}
     assert len(session.samples) == 1
     assert session.needed_at == T0 + timedelta(minutes=4)  # it turned humid while open
-    assert session.aim is not None
-    assert session.aim.humidity == 71.0  # and that air is what the airing aims relative to
+    assert session.peak == Sample(T0 + timedelta(minutes=5), 8.7, 20.4, fresh=True)
+    assert session.settled
+    assert session.judged
     assert state.rebound == Rebound(datetime(2026, 1, 9, 7, 35, tzinfo=UTC), 7.0, 5.2)
     assert state.closed_at == datetime(2026, 1, 9, 7, 35, tzinfo=UTC)
 
@@ -90,7 +92,12 @@ async def test_a_1_2_store_is_migrated(hass: HomeAssistant, hass_storage: dict[s
     assert session is not None
     # 1.2 counted down for every open window: an airing running during the update goes on
     assert session.needed_at == session.opened_at == T0
-    assert session.aim == session.start  # aiming relative to the air at the opening, as before
+    assert session.settled
+    # allowing for the moisture that returns from the air at the opening, as before
+    assert session.start is not None
+    assert session.peak is not None
+    assert session.peak.excess == pytest.approx(session.start.excess)
+    assert session.peak.at == session.start.at
     assert session.count == 2
     assert state.learned.rates[2].open == Cluster(0.07, 3)  # the rest is untouched
     assert state_from_dict(store.room("room_gone")).session is None
@@ -152,7 +159,9 @@ def test_a_state_survives_the_round_trip() -> None:
             position=Opening.TILTED,
             mixed=True,
             needed_at=T0 + timedelta(seconds=20),
-            aim=Climate(T0 + timedelta(seconds=40), 20.5, 70.0, 12.5, 14.8, -1.5, 3.5, fresh=False),
+            peak=Sample(T0 + timedelta(seconds=40), 9.0, 20.5, fresh=False),
+            settled=True,
+            judged=True,
             done_at=T0 + timedelta(seconds=60),
             count=2,
             covered=True,

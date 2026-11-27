@@ -425,11 +425,108 @@ def test_a_single_humid_reading_does_not_turn_an_open_window_into_an_airing() ->
     assert room.at(31, rh=60.5, window=True).state is State.AIRING  # one stray reading
     states = {room.at(m, rh=45.0, window=True).state for m in (32.0, 35.0, 60.0, 120.0)}
     assert states == {State.OPEN}
-    # a room that was due when its window opened keeps its airing however fast it dries
+
+
+def test_a_stray_reading_is_undone_by_the_next_report_however_late_it_comes() -> None:
+    # Battery sensors can stay silent for many minutes. Until the next report the room cannot
+    # know better; when it comes and shows no reason, the airing never was one – also if the
+    # limit has run out in the meantime and the room said "close".
+    room = Room()
+    room.at(0, rh=45.0, window=True)
+    room.at(31, rh=60.5, window=True)
+    waiting = [room.at(m, rh=60.5, window=True, stale=True).state for m in (33.0, 36.0, 39.5)]
+    assert waiting == [State.AIRING, State.AIRING, State.CLOSE]
+    assert room.at(45, rh=45.0, window=True).state is State.OPEN
+    assert room.at(120, rh=45.0, window=True).state is State.OPEN
+
+
+def test_a_second_humid_report_settles_that_it_is_an_airing() -> None:
+    room = Room()
+    room.at(0, rh=45.0, window=True)
+    room.at(31, rh=61.0, window=True)
+    room.at(32, rh=64.0, window=True)  # the shower is real
+    assert room.at(33, rh=45.0, window=True).state is State.AIRING  # dry again, but it was one
+    assert room.at(34, rh=45.0, window=True).state is State.CLOSE
+
+
+def test_a_room_that_was_due_when_its_window_opened_keeps_its_airing_however_fast_it_dries() -> (
+    None
+):
     room = Room()
     assert room.at(0, rh=61.0, window=True).state is State.AIRING
     assert room.at(1, rh=45.0, window=True).state is State.AIRING
     assert room.at(3, rh=45.0, window=True).state is State.CLOSE
+    # the same for a room whose sensors only spoke up half a minute after the opening
+    room = Room()
+    blind = Inputs(pairs=(), outdoor_temperature=None, outdoor_humidity=None)
+    opened = replace(blind, contacts=air(0, window=True).contacts)
+    assert step(room.config, room.state, opened, at(0)) is None
+    assert room.at(0.5, rh=61.0, window=True).state is State.AIRING
+    assert room.at(2, rh=45.0, window=True).state is State.AIRING
+    assert room.at(4, rh=45.0, window=True).state is State.CLOSE
+
+
+def test_an_airing_keeps_aiming_for_the_room_as_it_was_before_the_sensor_cooled() -> None:
+    # Three minutes into an airing someone starts cooking: the air gets wetter. Whether the
+    # sensor has cooled by then must not matter for where the airing aims.
+    weather = {"outdoor": 7.0, "window": True}
+    warm, cooled = Room(), Room()
+    for room in (warm, cooled):
+        room.at(0, rh=62.0, **weather)
+    same_water = warm.at(3, excess=5.5, temperature=21.0, **weather)
+    at_a_cold_sensor = cooled.at(3, excess=5.5, temperature=18.0, **weather)
+    assert at_a_cold_sensor.target == pytest.approx(same_water.target)
+    assert at_a_cold_sensor.waiting_for is same_water.waiting_for
+
+
+def test_a_late_airing_aims_for_the_warm_room_too() -> None:
+    # The window has been open for twenty minutes and the sensor reads 16 °C when the shower
+    # starts. The target is what the room should read once it is warm again – the same as if
+    # the window had been opened after the shower.
+    opened_after = Room()
+    opened_after.at(20, excess=9.0)
+    reference = opened_after.at(21, excess=9.0, window=True)
+
+    room = Room()
+    room.at(0, rh=45.0, window=True)
+    room.at(20, excess=9.0, temperature=16.0, window=True)
+    late = room.at(21, excess=9.0, temperature=16.0, window=True)
+    assert late.state is State.AIRING
+    assert late.target == pytest.approx(reference.target)
+
+
+def test_a_sensor_cooled_by_the_open_window_does_not_make_the_room_humid() -> None:
+    # 57 % at 21 °C; next to the open window the sensor falls to 18 °C and reads 68 % of the
+    # very same water. The room is no wetter, and will read 57 % again when it is warm.
+    room = Room()
+    opened = room.at(0, rh=57.0, window=True)
+    water = opened.climate.excess
+    cooled = room.at(5, excess=water, temperature=18.0, window=True)
+    assert cooled.climate.humidity > 65
+    assert cooled.state is State.OPEN
+    assert cooled.reason is Reason.NONE
+    assert cooled.severity is Severity.OK
+    # with the window closed that reading would be the room's humidity, and it would be due
+    assert Room().at(5, excess=water, temperature=18.0).state is State.DUE
+
+
+def test_a_thermostat_cooled_by_the_open_window_does_not_fog_the_pane() -> None:
+    # The pane is estimated from the room's temperature. A thermostat under the open window
+    # reads 15 °C after a few minutes; the room behind it has not cooled to that.
+    room = Room(RoomConfig(glass_factor=0.55))
+    opened = room.at(0, rh=44.0, outdoor=-5.0, room_temperature=21.0, window=True)
+    assert opened.condensation == 0
+    cooled = room.at(5, rh=44.0, outdoor=-5.0, room_temperature=15.0, window=True)
+    assert cooled.condensation == 0
+    assert cooled.glass_temperature == pytest.approx(opened.glass_temperature)
+    assert cooled.state is State.OPEN
+    # closed, a room that cold really would have a pane that cold
+    assert (
+        Room(RoomConfig(glass_factor=0.55))
+        .at(5, rh=44.0, outdoor=-5.0, room_temperature=15.0)
+        .condensation
+        > 0
+    )
 
 
 def test_after_a_shower_with_the_window_open_the_opening_is_judged_from_the_wet_air() -> None:
@@ -438,11 +535,15 @@ def test_after_a_shower_with_the_window_open_the_opening_is_judged_from_the_wet_
     room.at(0, rh=45.0, outdoor=5.0, window=True)
     for minute in range(1, 20):
         room.at(float(minute), rh=45.0, outdoor=5.0, window=True)
-    room.at(20, rh=75.0, outdoor=5.0, window=True)
-    assert room.at(21, rh=68.0, outdoor=5.0, window=True).opening is Opening.UNKNOWN
-    # three minutes after the peak, drying fast: wide open – not "tilted" because the air is
-    # wetter than when the window was opened
-    assert room.at(23, rh=60.0, outdoor=5.0, window=True).opening is Opening.OPEN
+    room.at(20, rh=62.0, outdoor=5.0, window=True)  # the shower starts …
+    room.at(21, rh=70.0, outdoor=5.0, window=True)
+    room.at(22, rh=78.0, outdoor=5.0, window=True)  # … and this is as wet as it gets
+    # Drying is measured from the wettest air: four minutes after the room turned humid, but
+    # only two after the peak, it is too early to say.
+    assert room.at(24, rh=70.0, outdoor=5.0, window=True).opening is Opening.UNKNOWN
+    # Three minutes after the peak and drying fast: wide open – not "tilted" because the air
+    # is wetter than when the window was opened.
+    assert room.at(25, rh=62.0, outdoor=5.0, window=True).opening is Opening.OPEN
 
 
 def test_a_room_that_turns_humid_between_closing_and_reopening_counts_from_the_reopening() -> None:

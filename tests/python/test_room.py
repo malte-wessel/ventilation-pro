@@ -29,8 +29,9 @@ from tests.python.conftest import (
     set_air,
     set_contact,
     set_outdoor,
+    store_of,
+    stored_room,
 )
-from tests.python.test_lifecycle import store_of, stored_room
 
 ROOM = "sensor.kitchen_ventilation"
 RISK = "binary_sensor.kitchen_ventilation_condensation_risk"

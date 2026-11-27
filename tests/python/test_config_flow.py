@@ -30,8 +30,9 @@ from tests.python.conftest import (
     house_entry,
     room_id,
     set_air,
+    store_of,
+    stored_room,
 )
-from tests.python.test_lifecycle import store_of, stored_room
 
 HOUSE: dict[str, Any] = {
     "outdoor_temperature": OUTDOOR_TEMPERATURE,

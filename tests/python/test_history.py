@@ -30,8 +30,9 @@ from tests.python.conftest import (
     set_air,
     set_contact,
     set_outdoor,
+    store_of,
+    stored_room,
 )
-from tests.python.test_lifecycle import store_of, stored_room
 
 START = datetime(2026, 1, 10, 8, 0, tzinfo=UTC)
 RATE = "sensor.kitchen_ventilation_air_exchange_rate"

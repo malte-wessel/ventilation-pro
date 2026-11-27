@@ -66,12 +66,12 @@ What ends an airing is in `waiting_for`:
 - **`target`** – the room is dry enough: its highest relative humidity would read the target
   (55 %), and its dew point lies 1 K below the pane.
 
-  Both are taken from the air **as it was when the airing began, where it was measured**. The
+  Both are set for the air **as it was before the window opened, where it was measured**. The
   air cools while airing and warms up again afterwards; and a sensor on a cold wall reads a
   higher relative humidity than the same air does in the middle of the room, so the target is
   set for that sensor, not for the room's temperature. Part of the removed moisture comes back
   from walls and furniture after closing (see [Rebound](#rebound)), so the airing aims below the
-  target by that share.
+  target by that share of what it removes.
 - **`limit`** – the longest airing for the outdoor temperature: 6 minutes below 0 °C, 8 below
   5 °C, 12 below 10 °C, 20 above. A room that has learned how fast it cools shortens this limit so
   it does not lose more than the tolerated 1.5 K – to half the table's value at most, and it
@@ -85,10 +85,18 @@ room says `close` after the three minutes, whatever the limit.
 From 15 °C outdoors an open window is `open` as well, whatever the room's air.
 
 A room that turns humid while its window is already open – a shower with the bathroom window
-open – becomes an airing at that moment. Its minutes count from then, and it aims relative to
-the humid air, not to the dry air the window was opened in. A single humid reading that is gone
-again within three minutes does not make an airing. Otherwise, once a session has been an airing
-it stays one: it ends with `close`, not by dropping back to `open`.
+open – becomes an airing at that moment. Its minutes count from then, and what it has to remove
+is counted from the wettest air since. A single humid reading does not make an airing: if the
+next report shows no reason any more, the window is just open again. Otherwise, once a session
+has been an airing it stays one: it ends with `close`, not by dropping back to `open`.
+
+### The room is judged as if it were still warm
+
+A sensor near an open window cools within minutes. The same water then reads as a higher
+relative humidity, and a thermostat under the window makes the pane look colder than it is. So
+while a window is open, the room is judged as its air would read at the temperature from before
+the window opened: for whether it is humid, for the condensation risk, and for the target. The
+room's humidity and dew point sensors keep showing what is measured.
 
 ### After closing
 

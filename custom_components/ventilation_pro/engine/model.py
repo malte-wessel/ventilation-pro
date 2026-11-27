@@ -240,9 +240,14 @@ class Session:
     # if it was due then, later if it became humid with the window open, None if it never has.
     # Without one an open window is just open – no countdown, no "close".
     needed_at: datetime | None = None
-    # The wettest air since then: what the airing has to bring down, and aims relative to. For a
-    # room that was due when its window opened this is the air at the opening.
-    aim: Climate | None = None
+    # The wettest air since then, moved on when the room gets clearly wetter: what the airing
+    # has to bring down.
+    peak: Sample | None = None
+    # Whether it is settled that this is an airing. At once for a room that was due when its
+    # window opened; for one that seemed to turn humid later, once the next report agrees – a
+    # single stray reading does not make an airing.
+    settled: bool = False
+    judged: bool = False  # the room has been looked at since the window opened
     done_at: datetime | None = None  # when the room first said "close"; it stays with that
     count: int = 1  # how many windows are open right now …
     covered: bool = False  # … and whether every one of them sits behind a closed cover
