@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import UnsupportedStorageVersionError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -44,7 +45,9 @@ class RoomDict(TypedDict):
     closed_at: str | None
     # On which side of its thresholds the room is (they are held, see the engine's bands).
     humid: bool
+    very_humid: bool
     condensing: bool
+    dripping: bool
     helps: bool
     # What was open and which covers were closed when last known: a contact that becomes
     # unavailable, or a restart, does not close a window.
@@ -112,12 +115,15 @@ def _learned_to_dict(learned: Learned) -> dict[str, Any]:
     return {
         "rates": {
             str(windows): {
-                name: {"rate": cluster.rate, "sessions": cluster.sessions}
-                for name, cluster in (
-                    ("open", rates.open),
-                    ("tilted", rates.tilted),
-                    ("covered", rates.covered),
-                )
+                **{
+                    name: {"rate": cluster.rate, "sessions": cluster.sessions}
+                    for name, cluster in (
+                        ("open", rates.open),
+                        ("tilted", rates.tilted),
+                        ("covered", rates.covered),
+                    )
+                },
+                "candidate": rates.candidate,
             }
             for windows, rates in learned.rates.items()
         },
@@ -143,7 +149,10 @@ def _learned_from_dict(data: dict[str, Any]) -> Learned:
     learned = Learned(
         rates={
             int(windows): Rates(
-                _cluster(rates["open"]), _cluster(rates["tilted"]), _cluster(rates["covered"])
+                _cluster(rates["open"]),
+                _cluster(rates["tilted"]),
+                _cluster(rates["covered"]),
+                rates.get("candidate"),
             )
             for windows, rates in data.get("rates", {}).items()
         },
@@ -235,7 +244,9 @@ def room_to_dict(
         },
         "closed_at": _iso(state.closed_at),
         "humid": state.humid,
+        "very_humid": state.very_humid,
         "condensing": state.condensing,
+        "dripping": state.dripping,
         "helps": state.helps,
         "openings": {entity_id: str(opening) for entity_id, opening in openings.items()},
         "closed_covers": sorted(closed_covers),
@@ -250,7 +261,9 @@ def state_from_dict(data: RoomDict | None) -> RoomState:
         learned=_learned_from_dict(data["learned"]),
         closed_at=_dt(data["closed_at"]),
         humid=data["humid"],
+        very_humid=data.get("very_humid", False),
         condensing=data["condensing"],
+        dripping=data.get("dripping", False),
         helps=data["helps"],
     )
     if session := data["session"]:
@@ -296,7 +309,7 @@ def _migrate_room(room: dict[str, Any], minor: int) -> None:
         room.setdefault("rebound", None)
         room.setdefault("closed_at", None)
         room.setdefault("replayed", True)
-        for key in ("humid", "condensing", "helps"):
+        for key in ("humid", "very_humid", "condensing", "dripping", "helps"):
             room[key] = False
         room["openings"] = {}
         room["closed_covers"] = []
@@ -306,16 +319,21 @@ class _Storage(Store[StoreData]):
     """The HA store with the schema migrations.
 
     Bump STORAGE_MINOR_VERSION for additive changes and fill the new keys here; bump
-    STORAGE_VERSION for breaking ones and convert the old shape. Home Assistant refuses a store
-    written by a newer major version.
+    STORAGE_VERSION for breaking ones and convert the old shape. A store written by a newer
+    version, major or minor, is refused and left untouched.
     """
 
     async def _async_migrate_func(
         self,
-        old_major_version: int,  # noqa: ARG002 – there is only major version 1 so far
+        old_major_version: int,
         old_minor_version: int,
         old_data: dict[str, Any],
     ) -> StoreData:
+        if old_minor_version > STORAGE_MINOR_VERSION:
+            # Home Assistant would write what this returns back at this, older, version: keys
+            # the newer release added would be lost, and it would migrate its own data again.
+            # A store from a newer release is left alone, like one of a newer major version.
+            raise UnsupportedStorageVersionError(STORAGE_KEY, old_major_version, STORAGE_VERSION)
         rooms = old_data.get("rooms", {})
         for room in rooms.values():
             _migrate_room(room, old_minor_version)

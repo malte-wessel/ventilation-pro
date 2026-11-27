@@ -15,6 +15,7 @@ from .model import (
     REBOUND_UNTIL,
     REFERENCE_DELTA,
     SEED_RATE,
+    SWAP_FACTOR,
     TILT_RATIO,
     Airing,
     Climate,
@@ -44,7 +45,7 @@ MAX_RISE = 0.3
 # minute or two, which flattens the start of a short one. Shorter airings compare start and end.
 FIT_MINUTES = 15.0
 FIT_SAMPLES = 5
-# An unlabelled rate further than this factor from the only learned cluster is the other opening.
+# Two rates within this factor of each other are the same way of opening.
 _SPLIT = sqrt(TILT_RATIO)
 
 
@@ -142,24 +143,39 @@ def _average(old: float, new: float) -> float:
     return old + ALPHA * (new - old)
 
 
+def _confirmed(rates: Rates, rate: float) -> bool:
+    """Whether a rate far off what the room knows has now been seen twice.
+
+    The first one is only remembered: one airing several times faster than usual may be a
+    draught through an open room door or a gust, and must not turn everything the room learned
+    into "that was the tilted window".
+    """
+    seen, rates.candidate = rates.candidate, rate
+    if seen is None or not 1 / _SPLIT <= rate / seen <= _SPLIT:
+        return False
+    rates.candidate = None
+    return True
+
+
 def _assign(learned: Learned, rate: float, position: Opening, windows: int) -> Opening:
     """Add a rate to the cluster it belongs to; return which one that is."""
-    rates = learned.rates.get(windows) or Rates()
+    rates = learned.rates.setdefault(windows, Rates())
     if position is Opening.UNKNOWN:
         known, slow = rates.open, rates.tilted
-        if known.sessions and not slow.sessions and rate > known.rate * _SPLIT:
-            # What passed for open so far was the tilted window.
-            rates.tilted, rates.open = known, Cluster(rate, 1)
+        if known.sessions and not slow.sessions and rate > known.rate * SWAP_FACTOR:
+            if _confirmed(rates, rate):
+                # What passed for open so far was the tilted window.
+                rates.tilted, rates.open = known, Cluster(rate, 2)
             return Opening.OPEN
-        if slow.sessions and not known.sessions and rate < slow.rate / _SPLIT:
-            rates.open, rates.tilted = slow, Cluster(rate, 1)
+        if slow.sessions and not known.sessions and rate < slow.rate / SWAP_FACTOR:
+            if _confirmed(rates, rate):
+                rates.open, rates.tilted = slow, Cluster(rate, 2)
             return Opening.TILTED
         position = classify(learned, rate, windows)
     cluster: Cluster = getattr(rates, position.value)
     # Rates differ by factors, so they average on a log scale; the first one replaces the seed.
     cluster.rate = exp(_average(log(cluster.rate), log(rate))) if cluster.sessions else rate
     cluster.sessions += 1
-    learned.rates[windows] = rates
     return position
 
 

@@ -33,8 +33,19 @@ default assumes.
 
 ## It says "close" after three minutes
 
-The room had already reached its target when the window opened – it was not due. Three minutes is
-the shortest airing.
+The room had already reached its target when the window opened – it was not due – or the outdoor
+air is as wet as the room's and airing gains nothing. Three minutes is the shortest airing.
+
+## Airings end earlier than the table in the house settings says
+
+The room has learned that it cools fast and shortens the limit so it does not lose more than the
+*tolerated cooling* (1.5 K), down to half the table's value. The air exchange rate sensor shows
+the learned `temperature_drop`. Raise the tolerated cooling if that is too cautious for you.
+
+## A window is shown as open although it is closed
+
+Its contact is unavailable: for an hour the room goes by what it said last. After that the window
+counts as closed.
 
 ## The minutes are always the limit
 

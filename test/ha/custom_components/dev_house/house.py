@@ -45,6 +45,9 @@ class Room:
     source: float = 0.4
     # Relative humidity the room starts with: some rooms are due for airing right away.
     start_humidity: float = 55.0
+    # Share of the air exchange that shows as falling temperature at the sensors: small where
+    # they sit away from the window, large where one hangs right under it.
+    cooling: float = 0.25
 
 
 ROOMS: tuple[Room, ...] = (
@@ -126,9 +129,10 @@ ROOMS: tuple[Room, ...] = (
             Window("attic_office_window_back", "Attic office window back"),
         ),
         setpoint=22.0,
-        rate=1.2,
+        rate=2.6,  # roof windows: a strong draught …
         source=0.4,
-        start_humidity=57.0,
+        start_humidity=61.0,
+        cooling=0.6,  # … and thermostats right under them
     ),
 )
 

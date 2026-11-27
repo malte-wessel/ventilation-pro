@@ -121,7 +121,9 @@ def _house_schema(options: Mapping[str, Any], own: list[str]) -> vol.Schema:
             ),
             vol.Required(
                 CONF_OUTDOOR_HUMIDITY, description=suggested(CONF_OUTDOOR_HUMIDITY)
-            ): EntitySelector(EntitySelectorConfig(domain="sensor", device_class="humidity")),
+            ): EntitySelector(
+                EntitySelectorConfig(domain="sensor", device_class="humidity", exclude_entities=own)
+            ),
             vol.Required(SECTION_THRESHOLDS): section(
                 vol.Schema(
                     {
@@ -140,7 +142,7 @@ def _house_schema(options: Mapping[str, Any], own: list[str]) -> vol.Schema:
                         vol.Optional(
                             CONF_DEW_MARGIN,
                             default=thresholds.get(CONF_DEW_MARGIN, DEFAULT_DEW_MARGIN),
-                        ): _number(0, 5, 0.5, "K"),
+                        ): _number(0.5, 5, 0.5, "K"),
                     }
                 ),
                 {"collapsed": True},
@@ -231,7 +233,9 @@ def _room_schema(current: Mapping[str, Any], own: list[str]) -> vol.Schema:
             vol.Required(
                 CONF_HUMIDITY_SENSORS, description=suggested(CONF_HUMIDITY_SENSORS)
             ): EntitySelector(
-                EntitySelectorConfig(domain="sensor", device_class="humidity", multiple=True)
+                EntitySelectorConfig(
+                    domain="sensor", device_class="humidity", multiple=True, exclude_entities=own
+                )
             ),
             # Contacts are not narrowed by device class: many have none, and a contact that
             # cannot be picked is worse than a long list.
@@ -332,6 +336,11 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_HUMIDITY_SENSORS] = "too_many_sensors"
             elif len(user_input.get(CONF_CONTACTS, [])) > MAX_CONTACTS:
                 errors[CONF_CONTACTS] = "too_many_contacts"
+            elif (user_input.get(CONF_GLASS_FACTOR_COVERED) or 1) < user_input.get(
+                CONF_GLASS_FACTOR, DEFAULT_GLASS_FACTOR
+            ):
+                # A cover keeps the pane warmer, never colder.
+                errors[CONF_GLASS_FACTOR_COVERED] = "covered_factor_below_factor"
             else:
                 self._title = (user_input.get(CONF_NAME) or "").strip() or self._default_name(
                     user_input[CONF_HUMIDITY_SENSORS][0]

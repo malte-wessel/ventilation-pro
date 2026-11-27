@@ -126,7 +126,7 @@
             "name": "Leer: der Bereich des ersten Feuchtesensors.",
             "humidity_sensors": "Einer oder mehrere. Die feuchteste Stelle zählt. Der nächste Schritt fragt nach dem Temperatursensor an derselben Stelle.",
             "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
-            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
+            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Er zählt als eigenes Fenster – den Kontakt desselben Fensters oben nicht zusätzlich wählen. Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
             "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
             "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben.",
             "glass_factor_covered": "Optional. Ein geschlossener Rollladen hält die Scheibe wärmer. Gilt, solange alle im nächsten Schritt gewählten Rollläden geschlossen sind; leer lassen, um Rollläden für die Scheibe zu ignorieren."
@@ -147,7 +147,7 @@
             "name": "Leer: der Bereich des ersten Feuchtesensors.",
             "humidity_sensors": "Einer oder mehrere. Die feuchteste Stelle zählt. Der nächste Schritt fragt nach dem Temperatursensor an derselben Stelle.",
             "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
-            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
+            "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Er zählt als eigenes Fenster – den Kontakt desselben Fensters oben nicht zusätzlich wählen. Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
             "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
             "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben.",
             "glass_factor_covered": "Optional. Ein geschlossener Rollladen hält die Scheibe wärmer. Gilt, solange alle im nächsten Schritt gewählten Rollläden geschlossen sind; leer lassen, um Rollläden für die Scheibe zu ignorieren."
@@ -195,7 +195,8 @@
       "error": {
         "no_humidity_sensor": "Mindestens einen Feuchtesensor wählen.",
         "too_many_sensors": "Höchstens 6 Feuchtesensoren pro Raum.",
-        "too_many_contacts": "Höchstens 8 Kontakte pro Raum."
+        "too_many_contacts": "Höchstens 8 Kontakte pro Raum.",
+        "covered_factor_below_factor": "Ein geschlossener Rollladen hält die Scheibe wärmer: Dieser Faktor kann nicht unter dem Glas-Faktor liegen."
       },
       "abort": {
         "reconfigure_successful": "Der Raum wurde geändert."
@@ -375,7 +376,7 @@
   "services": {
     "reset_learning": {
       "name": "Gelerntes zurücksetzen",
-      "description": "Vergisst, was Räume über Luftwechsel, Rückfeuchte und Abkühlung gelernt haben. Sie starten mit den Standardwerten und lernen aus den nächsten Lüftungen.",
+      "description": "Vergisst, was Räume über Luftwechsel, Rückfeuchte und Abkühlung gelernt haben, und ihr letztes Lüften. Sie starten mit den Standardwerten und lernen aus den nächsten Lüftungen.",
       "fields": {
         "device_id": {
           "name": "Räume",

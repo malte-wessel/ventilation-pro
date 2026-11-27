@@ -66,9 +66,13 @@ What ends an airing is in `waiting_for`:
   target by that share.
 - **`limit`** – the longest airing for the outdoor temperature: 6 minutes below 0 °C, 8 below
   5 °C, 12 below 10 °C, 20 above. A room that has learned how fast it cools shortens this limit so
-  it does not lose more than the tolerated 1.5 K; it never lengthens it. The limit also applies
-  when the target cannot be reached, for example because the outdoor air is too humid.
+  it does not lose more than the tolerated 1.5 K – to half the table's value at most, and it
+  never lengthens it. The limit also applies when the target cannot be reached because the
+  outdoor air is too humid for it, as long as the outdoor air is still the drier one.
 - **`min_time`** – an airing is never shorter than 3 minutes, even if the room was dry.
+
+If the outdoor air holds as much water as the room's, or more, there is nothing to gain: the
+room says `close` after the three minutes, whatever the limit.
 
 From 15 °C outdoors an open window is simply `open`: no countdown, no `close`.
 
@@ -88,8 +92,11 @@ minute or two after the window is shut.
 - **A contact that closes and opens again within 2 minutes** continues the session.
 - **Doors** (contacts you mark as a door) count only after 5 minutes open. Until then the room
   behaves as if nothing was open, so walking through a front door changes nothing.
-- **A contact that becomes unavailable** says nothing: the window stays as it was last known. A
-  contact that no longer exists counts as closed.
+- **An airing starts where it starts.** A window opened after someone walked through a door, or
+  next to a door that has not been open long, begins a new airing; the countdown and the learned
+  rate do not include the door.
+- **A contact that becomes unavailable** says nothing: the window stays as it was last known,
+  for up to an hour. After that, and for a contact that no longer exists, it counts as closed.
 
 ## What a room learns
 
@@ -110,8 +117,10 @@ A room keeps its rates apart by **what was open**:
   assumed in proportion – twice the windows, twice the air – until it has. The minutes
   recommended while a room is due assume every window open.
 - **Open or tilted.** Without a contact that tells them apart, an airing is assigned to the rate
-  it is closer to, and the first much faster (or much slower) airing tells the room which was
-  which. A contact that reports *tilted* and *open* (a window handle) overrides the guess.
+  it is closer to. A room that knows only one of the two takes an airing four times faster (or
+  slower) for the other – once it has seen two of them: a single one may be a draught through
+  an open room door. A contact that reports *tilted* and *open* (a window handle) overrides the
+  guess.
 - **Behind a closed cover.** An open window behind a closed shutter exchanges air far more
   slowly. If you give the window its cover, such an airing is `covered` and has a rate of its
   own. A covered window beside an uncovered open one does not count as an open window.
@@ -132,6 +141,10 @@ the same half hour.
 The room also learns how fast its temperature falls per minute and per kelvin of difference to
 the outdoors. From that it knows after how many minutes the tolerated cooling is used up.
 
+This is the air at the sensors, which cools fastest in the first minutes and faster than the
+room as a whole. The limit therefore never drops below half of what the outdoor temperature
+allows; raise *tolerated cooling* in the house settings if airings end too early for you.
+
 ### Which airings count as evidence
 
 An airing teaches something only if
@@ -147,7 +160,8 @@ An airing teaches something only if
   one after the other is fine),
 - its contact did not switch between tilted and open, and
 - Home Assistant was running the whole time: a window closed during a restart of more than two
-  minutes has an unknown length.
+  minutes has an unknown length. In recorded history a restart shows as silence; an airing
+  during which none of the room's sources reported for 15 minutes is left out.
 
 Every airing shows in the *last airing* sensor, whether it taught something or not.
 
@@ -179,6 +193,7 @@ outdoor sensors have no value. A sensor with an empty battery whose integration 
 its last value is not noticed; Home Assistant marks most such devices unavailable itself.
 
 Temperatures in °F or K are converted; the integration's own sensors follow your unit system.
+The thresholds in the house settings are in °C and K whatever the unit system.
 
 ## Restarts
 
@@ -190,7 +205,7 @@ everything it stored.
 
 | Rule | Value | Where to change |
 | --- | --- | --- |
-| Airing due from | 60 % | House settings |
+| Airing due from, and high from | 60 %, 70 % | House settings, – |
 | Aired enough at | 55 % | House settings |
 | Minimum moisture excess | 1.5 g/m³ | House settings |
 | Dew point margin below the pane | 1 K | House settings |
@@ -206,3 +221,5 @@ everything it stored.
 | Rebound measured after | 30 min | – |
 | Starting rate per open window (open / tilted / covered) | 0.6 / 0.1 / 0.15 per hour at 20 K | – |
 | A cover counts as closed | up to 20 % open | – |
+| An unavailable contact stays as it was | 1 hour | – |
+| Cooling shortens the longest airing to | half, at most | – |

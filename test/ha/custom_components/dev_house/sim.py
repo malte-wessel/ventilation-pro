@@ -16,13 +16,14 @@ from typing import Any
 from .house import OUTDOOR_HUMIDITY, OUTDOOR_TEMPERATURE, ROOMS, Probe, Room
 
 LEAKS = 0.08  # air changes per hour with everything closed
-TILT_FACTOR = 1 / 6  # a tilted window against an open one
+# Deliberately not the ratios the integration assumes before it has learned: a house that
+# agrees with the guesses would hide what happens when they are wrong.
+TILT_FACTOR = 1 / 9  # a tilted window against an open one
 CROSS_FACTOR = 1.5  # two windows open in a room: a draught, more than twice one window
-COVER_FACTOR = 0.25  # an open window behind a closed shutter
+COVER_FACTOR = 0.4  # an open window behind a closed shutter
 COVER_CLOSED_BELOW = 20  # per cent open up to which a shutter still shields its window
 AIR_TO_RESERVOIR = 0.9  # per hour: how fast the air and the reservoir even out, seen from the air
 RESERVOIR_TO_AIR = 0.09  # the same seen from the reservoir, which holds ten times as much
-COOLING = 0.25  # share of the air exchange that shows as falling temperature (walls stay warm)
 HEATING = 2.0  # per hour: how fast the room returns to its setpoint
 SENSOR_LAG = 75.0  # seconds a sensor needs to follow the air
 # Seconds between two reports of a value; temperature and humidity run on their own clocks.
@@ -186,7 +187,9 @@ class Simulation:
                 room.reservoir += hours * RESERVOIR_TO_AIR * to_reservoir
                 room.temperature += hours * (
                     HEATING * (room.room.setpoint - room.temperature)
-                    - COOLING * through_windows * (room.temperature - self.outdoor_temperature)
+                    - room.room.cooling
+                    * through_windows
+                    * (room.temperature - self.outdoor_temperature)
                 )
             room.humidity = min(room.humidity, saturation(room.temperature))
             follow = min(1.0, seconds / SENSOR_LAG)

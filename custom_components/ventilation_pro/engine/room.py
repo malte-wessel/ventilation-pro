@@ -17,6 +17,7 @@ from .model import (
     MILD_BAND,
     MIN_AIRING,
     MIN_DELTA,
+    MIN_LIMIT_SHARE,
     MIN_START,
     MIN_TARGET,
     OPENING_AFTER,
@@ -108,14 +109,15 @@ def limit_minutes(
 ) -> int:
     """Return the longest airing in minutes.
 
-    The table by outdoor temperature, shortened – never lengthened – by how fast the room cools.
+    The table by outdoor temperature, shortened – never lengthened – by how fast the room cools,
+    but not below MIN_LIMIT_SHARE of the table's value.
     """
     limit = next(
         (minutes for below, minutes in house.limits if outdoor < below), house.limits[-1][1]
     )
     if learned.drop:
         comfort = house.max_drop / (learned.drop * max(room_temperature - outdoor, MIN_DELTA))
-        limit = min(limit, floor(comfort))
+        limit = max(min(limit, floor(comfort)), ceil(limit * MIN_LIMIT_SHARE))
     return max(limit, floor(_MIN_MINUTES))
 
 
@@ -175,6 +177,7 @@ class _Air(NamedTuple):
 
     climate: Climate
     inputs: Inputs
+    helps: bool
     reason: Reason
     severity: Severity
     condensation: int
@@ -216,8 +219,18 @@ def _assess(config: RoomConfig, state: RoomState, inputs: Inputs, climate: Clima
         on=climate.excess >= house.delta_min,
         off=climate.excess < house.delta_min - EXCESS_BAND,
     )
-    condensation = 3 if above_glass >= CONDENSATION_HIGH else 2 if state.condensing else 0
-    if condensation == 3 or climate.humidity >= RH_HIGH:
+    state.very_humid = _hold(
+        state.very_humid,
+        on=climate.humidity >= RH_HIGH,
+        off=climate.humidity < RH_HIGH - RH_BAND,
+    )
+    state.dripping = _hold(
+        state.dripping,
+        on=above_glass >= CONDENSATION_HIGH,
+        off=above_glass < CONDENSATION_HIGH - DEW_BAND,
+    )
+    condensation = 3 if state.dripping else 2 if state.condensing else 0
+    if state.dripping or state.very_humid:
         severity = Severity.HIGH
     elif condensation or state.humid:
         severity = Severity.ELEVATED
@@ -227,7 +240,7 @@ def _assess(config: RoomConfig, state: RoomState, inputs: Inputs, climate: Clima
         reason = Reason.NONE
     else:
         reason = Reason.CONDENSATION if condensation else Reason.HUMIDITY
-    return _Air(climate, inputs, reason, severity, condensation, glass)
+    return _Air(climate, inputs, state.helps, reason, severity, condensation, glass)
 
 
 def _result(  # noqa: PLR0913 – one keyword per published value
@@ -298,7 +311,11 @@ def _opened(
     elapsed = (now - session.opened_at).total_seconds() / 60
     to_limit = limit - elapsed
     to_target = None
-    if end is not None and climate.fresh:  # stale values never say "dry enough"
+    if not climate.fresh:
+        pass  # stale values never say "dry enough"
+    elif not air.helps:
+        to_target = 0.0  # the outdoor air is as wet as the room's: nothing to gain by airing on
+    elif end is not None:
         rate = rate_at(
             cluster_rate(learned, opening, session.count),
             start.temperature - climate.outdoor_temperature,

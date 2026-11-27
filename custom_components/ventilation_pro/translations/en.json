@@ -126,7 +126,7 @@
             "name": "Empty: the area of the first humidity sensor.",
             "humidity_sensors": "One or more. The wettest spot decides. The next step asks for the temperature sensor next to each.",
             "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
-            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
+            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). It counts as a window of its own, so do not also list that window's contact above. Otherwise tilted and open are told apart by how fast the air dries.",
             "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
             "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry.",
             "glass_factor_covered": "Optional. A closed shutter or blind keeps the pane warmer. Used while every cover you pick in the next step is closed; leave it empty to ignore covers for the pane."
@@ -147,7 +147,7 @@
             "name": "Empty: the area of the first humidity sensor.",
             "humidity_sensors": "One or more. The wettest spot decides. The next step asks for the temperature sensor next to each.",
             "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
-            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
+            "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). It counts as a window of its own, so do not also list that window's contact above. Otherwise tilted and open are told apart by how fast the air dries.",
             "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
             "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry.",
             "glass_factor_covered": "Optional. A closed shutter or blind keeps the pane warmer. Used while every cover you pick in the next step is closed; leave it empty to ignore covers for the pane."
@@ -195,7 +195,8 @@
       "error": {
         "no_humidity_sensor": "Pick at least one humidity sensor.",
         "too_many_sensors": "At most 6 humidity sensors per room.",
-        "too_many_contacts": "At most 8 contacts per room."
+        "too_many_contacts": "At most 8 contacts per room.",
+        "covered_factor_below_factor": "A closed cover keeps the pane warmer: this factor cannot be lower than the glass factor."
       },
       "abort": {
         "reconfigure_successful": "The room was changed."
@@ -375,7 +376,7 @@
   "services": {
     "reset_learning": {
       "name": "Reset learning",
-      "description": "Forgets what rooms learned about their air exchange, rebound and cooling. They start from the defaults and learn from the next airings.",
+      "description": "Forgets what rooms learned about their air exchange, rebound and cooling, and their last airing. They start from the defaults and learn from the next airings.",
       "fields": {
         "device_id": {
           "name": "Rooms",

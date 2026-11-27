@@ -281,8 +281,14 @@ def test_a_room_that_cools_fast_shortens_the_limit_but_never_lengthens_it() -> N
     slow = Learned(drop=0.0005)
     assert limit_minutes(house, slow, 22.0, 0.0) == 8
     assert limit_minutes(house, Learned(drop=0.0), 22.0, 0.0) == 8
-    # never shorter than the minimum airing
-    assert limit_minutes(house, Learned(drop=0.1), 22.0, -10.0) == 3
+    # However fast the air at the sensor cools: never below half of what the weather allows.
+    # (It cools fastest at first, so short airings make a room look ever colder.)
+    assert [limit_minutes(house, Learned(drop=0.1), 22.0, t) for t in (-10.0, 2.0, 7.0, 12.0)] == [
+        3,
+        4,
+        6,
+        10,
+    ]
     # a higher tolerated drop allows longer
     assert limit_minutes(HouseConfig(max_drop=2.0), fast, 22.0, 0.0) == 6
 
@@ -577,3 +583,51 @@ def test_an_outdoor_temperature_resting_on_the_threshold_does_not_flip_an_open_w
         State.AIRING,
         State.AIRING,
     ]
+
+
+def test_a_very_humid_room_does_not_flip_between_elevated_and_high() -> None:
+    room = Room()
+    levels = [room.at(m, rh=rh).severity for m, rh in enumerate((69.9, 70.0, 69.9, 68.1, 67.9))]
+    assert levels == [
+        Severity.ELEVATED,
+        Severity.HIGH,
+        Severity.HIGH,
+        Severity.HIGH,
+        Severity.ELEVATED,
+    ]
+
+
+def test_a_dew_point_far_above_the_pane_does_not_flip_the_stage() -> None:
+    # 21 °C inside, -5 °C outside, factor 0.55: the pane has 9.3 °C; stage 3 from 11.3 °C
+    room = Room(RoomConfig(glass_factor=0.55))
+    stages = [
+        room.at(m, rh=rh, outdoor=-5.0).condensation
+        for m, rh in enumerate((53.0, 54.0, 53.0, 52.3, 51.0))  # dew points 11.1 … 11.4 … 10.5
+    ]
+    assert stages == [2, 3, 3, 3, 2]
+
+
+# --- airing that does not help ------------------------------------------------------------------
+
+
+def test_a_window_open_to_wetter_air_is_not_an_airing_to_keep_up() -> None:
+    # A rainy autumn day: the outdoor air holds more water than the room's.
+    room = Room()
+    weather = {"temperature": 21.0, "outdoor": 14.0, "outdoor_rh": 95.0}
+    opened = room.at(0, rh=60.0, window=True, **weather)
+    assert opened.climate.excess < 0
+    assert opened.state is State.AIRING
+    assert opened.waiting_for is WaitingFor.MIN_TIME
+    assert opened.remaining_minutes == 3
+    assert room.at(3, rh=60.5, window=True, **weather).state is State.CLOSE
+
+
+def test_an_airing_ends_when_the_room_is_as_dry_as_the_outdoor_air_lets_it() -> None:
+    # The target is out of reach, but for a while the outdoor air is still the drier one.
+    room = Room()
+    weather = {"temperature": 20.0, "outdoor": 12.0, "outdoor_rh": 85.0}
+    opened = room.at(0, excess=2.8, window=True, **weather)
+    assert opened.target is None
+    assert opened.waiting_for is WaitingFor.LIMIT
+    assert room.at(5, excess=1.6, window=True, **weather).state is State.AIRING
+    assert room.at(6, excess=1.2, window=True, **weather).state is State.CLOSE

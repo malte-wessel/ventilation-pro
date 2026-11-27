@@ -33,6 +33,10 @@ class PublishedEntity(Entity):
             self.extra_state_attributes,
         )
 
+    async def async_added_to_hass(self) -> None:
+        """Remember what Home Assistant is about to write as the entity's first state."""
+        self._written = self._shown()
+
     @callback
     def _publish(self) -> None:
         shown = self._shown()
@@ -74,6 +78,7 @@ class RoomEntity(PublishedEntity):
 
     async def async_added_to_hass(self) -> None:
         """Follow the room's evaluations."""
+        await super().async_added_to_hass()
         self.async_on_remove(self.room.add_listener(self._publish))
 
 
@@ -94,5 +99,6 @@ class HouseEntity(PublishedEntity):
 
     async def async_added_to_hass(self) -> None:
         """Follow every room's evaluations."""
+        await super().async_added_to_hass()
         for room in self.rooms:
             self.async_on_remove(room.add_listener(self._publish))

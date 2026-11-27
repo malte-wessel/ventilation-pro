@@ -99,16 +99,41 @@ def test_an_opening_shorter_than_a_minute_is_ignored() -> None:
     assert room.state.closed_at is None
 
 
-def test_short_openings_add_up_only_while_the_session_lasts() -> None:
+def test_short_openings_do_not_add_up_to_an_airing() -> None:
     room = Room()
     room.at(0, excess=7.0, window=True)
     room.at(0.5, excess=7.0)
-    room.at(1, excess=7.0, window=True)  # reopened in time: the same session
+    room.at(1, excess=7.0, window=True)  # again, for 36 seconds
     room.at(1.6, excess=7.0)
     room.at(4, excess=7.0)
-    last = room.state.learned.last
-    assert last is not None  # 30 s + 36 s open
-    assert last.minutes == 1.6
+    assert room.last() is None
+
+
+def test_an_airing_starts_at_the_window_not_at_a_door_someone_walked_through() -> None:
+    fresh = Room().at(2, rh=63.0, outdoor=-2.0, window=True)
+    room = Room()
+    room.at(0, rh=63.0, outdoor=-2.0, door=True)
+    room.at(0.3, rh=63.0, outdoor=-2.0)
+    opened = room.at(2, rh=63.0, outdoor=-2.0, window=True)  # within the same two minutes
+    assert opened.remaining_minutes == fresh.remaining_minutes == 6  # the whole limit
+    session = room.session()
+    assert session is not None
+    assert session.opened_at == at(2)
+    assert session.start is not None
+    assert session.start.at == at(2)
+
+
+def test_an_airing_starts_at_the_window_not_at_a_door_that_has_been_open_a_while() -> None:
+    room = Room()
+    room.at(0, rh=63.0, outdoor=-2.0, door=True)
+    opened = room.at(4, rh=63.0, outdoor=-2.0, door=True, window=True)
+    assert opened.remaining_minutes == 6
+    assert room.at(7, rh=62.5, outdoor=-2.0, door=True, window=True).remaining_minutes == 3
+    # a door that already was an airing goes on when a window joins it
+    room = Room()
+    room.at(0, rh=63.0, outdoor=-2.0, door=True)
+    assert room.at(5, rh=63.0, outdoor=-2.0, door=True).remaining_minutes == 1
+    assert room.at(5.5, rh=63.0, outdoor=-2.0, door=True, window=True).remaining_minutes == 1
 
 
 def test_a_door_has_to_be_open_five_minutes_to_count() -> None:

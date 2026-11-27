@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from math import exp, sqrt
 from typing import Any
 
@@ -17,6 +17,9 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from custom_components.ventilation_pro.const import DOMAIN
+from custom_components.ventilation_pro.engine.model import Opening
+from custom_components.ventilation_pro.engine.replay import Layout, Source
+from custom_components.ventilation_pro.history import _events
 from tests.python.conftest import (
     FRONT_DOOR,
     KITCHEN,
@@ -30,6 +33,7 @@ from tests.python.conftest import (
 )
 from tests.python.test_lifecycle import store_of, stored_room
 
+START = datetime(2026, 1, 10, 8, 0, tzinfo=UTC)
 RATE = "sensor.kitchen_ventilation_air_exchange_rate"
 # 7.0 g/m³ decaying by this per minute, at 21 K: the normalised rate per hour
 DECAY = 0.06
@@ -188,3 +192,40 @@ async def test_recorded_fahrenheit_is_converted(
     state = hass.states.get(RATE)
     assert state is not None
     assert float(state.state) != pytest.approx(celsius, rel=0.05)
+
+
+def test_a_recorded_contact_that_stays_away_is_closed_after_an_hour() -> None:
+    def row(minute: float, state: str) -> dict[str, Any]:
+        return {"s": state, "lu": (START + timedelta(minutes=minute)).timestamp()}
+
+    layout = Layout(
+        pairs=(("sensor.t", "sensor.h"),),
+        outdoor_temperature="sensor.out_t",
+        outdoor_humidity="sensor.out_h",
+        contacts=(Source("binary_sensor.window", cover="cover.shutter"),),
+    )
+    rows = {
+        # open, a short drop-out, then gone for hours with the window long since closed
+        "binary_sensor.window": [
+            row(0, "on"),
+            row(10, "unavailable"),
+            row(20, "on"),
+            row(30, "unavailable"),
+            row(400, "off"),
+        ],
+        "cover.shutter": [row(0, "closed"), row(5, "unknown")],  # and never heard of again
+        "sensor.t": [row(0, "69.8"), row(1, "unavailable")],
+    }
+    now = START + timedelta(minutes=500)
+    events = _events(rows, layout, {"sensor.t": "°F"}, now)
+    window = [(e.at, e.value) for e in events if e.key == "binary_sensor.window"]
+    assert window == [
+        (START, Opening.UNKNOWN),
+        (START + timedelta(minutes=20), Opening.UNKNOWN),
+        (START + timedelta(minutes=90), None),  # an hour after it went away
+        (START + timedelta(minutes=400), None),
+    ]
+    shutter = [(e.at, e.value) for e in events if e.key == "cover.shutter"]
+    assert shutter == [(START, True), (START + timedelta(minutes=65), False)]
+    numbers = [e.value for e in events if e.key == "sensor.t"]
+    assert numbers == [pytest.approx(21.0), None]

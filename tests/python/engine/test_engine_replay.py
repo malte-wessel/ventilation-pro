@@ -167,3 +167,24 @@ def test_recorded_covers_label_the_airing_and_warm_the_pane() -> None:
     assert not inputs.covered  # one cover is still up
     assert collect(layout, {}, {}, {"shutter", "blind"}).covered
     assert not collect(LAYOUT, {}, {}, set()).covered  # a room without covers
+
+
+def test_a_recording_that_goes_silent_during_an_airing_teaches_nothing_from_it() -> None:
+    # Home Assistant was down from minute four; the window was closed soon after, but the
+    # recording only shows it closed when everything came back half an hour later.
+    events = [
+        event for event in airing(0, 5, RATE) if event.at <= at(4) and event.value is not None
+    ]
+    events += [
+        Event(at(30), "window", None),
+        Event(at(30), "t", 21.0),
+        Event(at(30), "h", humidity_for(5.6, 21.0, 0.0, 80.0)),
+        Event(at(33), "h", humidity_for(5.7, 21.0, 0.0, 80.0)),
+    ]
+    learned = replay(RoomConfig(), LAYOUT, events, at(60))
+    assert learned.last is not None
+    assert learned.last.rate is None
+    assert learned.sessions == 0
+    # silence with everything closed means nothing
+    quiet = [*airing(0, 5, RATE), *airing(300, 5, RATE)]
+    assert replay(RoomConfig(), LAYOUT, quiet, at(400)).sessions == 2

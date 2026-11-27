@@ -26,8 +26,9 @@ folder and restart Home Assistant.
 ## Updating
 
 Update in HACS and restart. What rooms learned is kept. A version that changes the stored format
-converts it; a store written by a newer version than the one installed is left untouched, and the
-integration says so instead of loading.
+converts it. Going back to an older version than the one that wrote the store does not work: the
+store is left untouched, and the integration says so instead of loading. Install the newer
+version again, or remove the integration and add it anew.
 
 ## Removing
 

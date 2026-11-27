@@ -9,8 +9,15 @@ from math import inf
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -55,6 +62,7 @@ from .const import (
     SECTION_THRESHOLDS,
     TICK_IDLE,
     TICK_SESSION,
+    UNAVAILABLE_GRACE,
 )
 from .engine.model import (
     END_DELAY,
@@ -276,41 +284,54 @@ class RoomController:
         self._tick = None
         self._evaluate()
 
-    def _read(self) -> dict[str, Reading]:
+    def _read(self, now: datetime) -> dict[str, Reading]:
         """Read the sources' states: numbers, and what they say about contacts and covers.
 
-        A contact or cover that is unavailable says nothing: it stays as it was last known. One
-        that no longer exists is closed.
+        A contact or cover that is unavailable says nothing: it stays as it was last known, for
+        UNAVAILABLE_GRACE. One that no longer exists, or has been gone longer, is closed.
         """
         numbers: dict[str, Reading] = {}
         for entity_id in self.layout.numbers:
             if (reading := read_number(self.hass, entity_id)) is not None:
                 numbers[entity_id] = reading
         for entity_id in self.layout.openings:
-            state = self.hass.states.get(entity_id)
-            if state is not None and not is_known(state.state):
+            state = self._known(entity_id, now)
+            if state is None:
                 continue
             tilts = entity_id == self.layout.position
-            opening = opening_of(state.state, tilts=tilts) if state else None
+            opening = opening_of(state.state, tilts=tilts) if is_known(state.state) else None
             if opening is None:
                 self._openings.pop(entity_id, None)
             else:
                 self._openings[entity_id] = opening
         for entity_id in self.layout.covers:
-            state = self.hass.states.get(entity_id)
-            if state is not None and not is_known(state.state):
+            state = self._known(entity_id, now)
+            if state is None:
                 continue
-            if state is not None and cover_closed(state.state, state.attributes):
+            if is_known(state.state) and cover_closed(state.state, state.attributes):
                 self._closed_covers.add(entity_id)
             else:
                 self._closed_covers.discard(entity_id)
         return numbers
 
+    def _known(self, entity_id: str, now: datetime) -> State | None:
+        """Return the state to go by, or None to keep what was last known.
+
+        A state that says nothing (unavailable) is returned only once it has said nothing for
+        too long; an entity without any state gets a stand-in that says so at once.
+        """
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return State(entity_id, STATE_UNAVAILABLE)
+        if is_known(state.state) or now - state.last_changed > UNAVAILABLE_GRACE:
+            return state
+        return None
+
     @callback
     def _evaluate(self) -> None:
         """Run the engine on the current states, store what changed and tell the entities."""
         now = dt_util.utcnow()
-        numbers = self._read()
+        numbers = self._read(now)
         before = self.state.learned.last
         inputs = collect(self.layout, numbers, self._openings, self._closed_covers)
         self.evaluation = step(self.config, self.state, inputs, now)

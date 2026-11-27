@@ -57,6 +57,14 @@ def _observe(session: Session, position: Opening, climate: Climate | None) -> No
         del session.samples[:-1]
 
 
+def _was_no_airing_yet(session: Session, now: datetime, *, window: bool) -> bool:
+    """Whether a session that goes on now has only been pass-throughs or a door so far."""
+    if session.stretch_at is None:  # reopened: was it an airing before it closed?
+        return not session.counts(now)
+    # A window opens next to a door that has not been open long enough to show as an airing.
+    return window and session.door_only and not session.shows(now)
+
+
 def interrupt(state: RoomState) -> None:
     """Mark the running session as one that Home Assistant did not watch all the time.
 
@@ -81,6 +89,11 @@ def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: date
     behind_covers = sum(contact.open and contact.covered for contact in inputs.contacts)
     count = uncovered or behind_covers
     covered = not uncovered
+    window = any(contact.open and not contact.door for contact in inputs.contacts)
+    if session is not None and count and _was_no_airing_yet(session, now, window=window):
+        # What was open before did not count: the airing starts now, not at a door someone
+        # walked through two minutes ago.
+        session = state.session = None
     if session is None:
         if not count:
             return
@@ -106,6 +119,6 @@ def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: date
     elif count:
         _count_time(session, now)
         session.count, session.covered = count, covered
-    if any(contact.open and not contact.door for contact in inputs.contacts):
+    if window:
         session.door_only = False
     _observe(session, inputs.position, climate)

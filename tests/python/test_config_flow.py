@@ -323,6 +323,12 @@ async def test_a_room_needs_a_humidity_sensor_and_not_too_many_of_anything(
         hass, entry, {"humidity_sensors": ["sensor.h0"], "contacts": contacts}
     )
     assert result["errors"] == {"contacts": "too_many_contacts"}
+    # a cover keeps the pane warmer, never colder
+    colder = {"humidity_sensors": ["sensor.h0"], "glass_factor": 0.7, "glass_factor_covered": 0.6}
+    result = await start_room(hass, entry, colder)
+    assert result["errors"] == {"glass_factor_covered": "covered_factor_below_factor"}
+    result = await start_room(hass, entry, {**colder, "glass_factor_covered": 0.7})
+    assert result["step_id"] == "details"
 
 
 async def test_changing_a_room_shows_what_it_has_and_keeps_what_it_learned(
@@ -478,6 +484,8 @@ async def test_the_pickers_leave_out_the_integrations_own_entities(
     )
     room = pickers(result)
     assert own_contacts <= set(room["contacts"]["exclude_entities"])
+    # the room's own highest humidity is a humidity sensor too: it must not feed itself
+    assert "sensor.kitchen_ventilation_humidity" in room["humidity_sensors"]["exclude_entities"]
     assert own_sensors <= set(room["position_contact"]["exclude_entities"])
     assert own_sensors <= set(room["room_temperature"]["exclude_entities"])
     # the room temperature is a thermostat or a temperature sensor, not any sensor
@@ -492,6 +500,7 @@ async def test_the_pickers_leave_out_the_integrations_own_entities(
 
     house = await hass.config_entries.options.async_init(entry.entry_id)
     assert own_sensors <= set(pickers(house)["outdoor_temperature"]["exclude_entities"])
+    assert own_sensors <= set(pickers(house)["outdoor_humidity"]["exclude_entities"])
 
 
 async def test_a_room_can_start_over_while_the_integration_is_not_loaded(

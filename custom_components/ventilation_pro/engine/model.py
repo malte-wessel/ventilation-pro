@@ -51,6 +51,10 @@ DEW_BAND = 0.5
 EXCESS_BAND = 0.2
 # The same for "mild enough to leave the window open", in kelvin.
 MILD_BAND = 1.0
+# A learned cooling rate may shorten the longest airing to this share of the table's value, not
+# further: the air at a sensor cools fastest in the first minutes, so the shorter the airings
+# get, the faster the room seems to cool – without a floor the limit would shrink by itself.
+MIN_LIMIT_SHARE = 0.5
 
 # Air exchange per minute of one open window at 20 K between room and outdoors, until a room has
 # learned its own.
@@ -73,6 +77,9 @@ MIN_START = 1.5
 # An airing teaches the rate of a number of open windows if that many were open for at least
 # this share of it; closing two windows one after the other does not spoil it.
 STEADY_SHARE = 0.9
+# A room that knows one way of opening takes an airing this many times faster (or slower) for the
+# other way – once it has seen a second one like it. A single one may be a draught or a gust.
+SWAP_FACTOR = 4.0
 
 
 class State(StrEnum):
@@ -297,6 +304,8 @@ class Rates:
     open: Cluster = field(default_factory=Cluster)
     tilted: Cluster = field(default_factory=Cluster)
     covered: Cluster = field(default_factory=Cluster)
+    # A rate far off the only known way of opening, seen once and waiting to be confirmed.
+    candidate: float | None = None
 
     @property
     def sessions(self) -> int:
@@ -354,7 +363,9 @@ class RoomState:
     closed_at: datetime | None = None  # when the last airing that counted ended
     # Held with the bands above, so a value on a threshold does not flip the state.
     humid: bool = False
+    very_humid: bool = False
     condensing: bool = False
+    dripping: bool = False  # the dew point is CONDENSATION_HIGH above the pane
     helps: bool = False
 
 

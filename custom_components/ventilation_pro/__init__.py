@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, UnsupportedStorageVersionError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.start import async_at_started
@@ -18,6 +19,8 @@ from .controller import RoomController
 from .issues import SourceWatch
 from .services import async_setup_services
 from .store import VentilationStore
+
+_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -58,25 +61,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: VentilationConfigEntry) 
         for subentry_id, subentry in rooms_config.items()
     }
     entry.runtime_data = VentilationData(store, rooms)
+    running = hass.state is CoreState.running
     # After a reload the other integrations are up: say at once what is missing. During a start
     # they may still be loading.
-    watch = SourceWatch(hass, entry, rooms.values(), at_once=hass.state is CoreState.running)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    watch = SourceWatch(hass, entry, rooms.values(), at_once=running)
 
     async def _learn(new_rooms: list[RoomController]) -> None:
         # One room after the other: each replay reads ten days of several sensors.
         for room in new_rooms:
-            await room.async_learn_from_history()
+            try:
+                await room.async_learn_from_history()
+            except Exception:  # one room's history must not keep the others from theirs
+                _LOGGER.exception("Could not learn from the history of %s", room.name)
 
-    async def _start(_hass: HomeAssistant) -> None:
-        # Sensors and contacts of other integrations exist once HA has started.
+    @callback
+    def _start(_hass: HomeAssistant | None = None) -> None:
         for room in rooms.values():
             room.async_start()
         watch.async_start()
         if new_rooms := [room for room in rooms.values() if room.is_new]:
             entry.async_create_background_task(hass, _learn(new_rooms), f"{DOMAIN}_history")
 
-    entry.async_on_unload(async_at_started(hass, _start))
+    if running:
+        # A reload: evaluate first, so the entities come back with what the rooms say and not
+        # as "unavailable" for a moment more.
+        _start()
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    else:
+        # Sensors and contacts of other integrations exist once Home Assistant has started.
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        entry.async_on_unload(async_at_started(hass, _start))
     entry.async_on_unload(watch.async_stop)
     for room in rooms.values():
         entry.async_on_unload(room.async_stop)

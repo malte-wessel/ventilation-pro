@@ -70,5 +70,8 @@ TICK_IDLE: Final = timedelta(minutes=5)
 # After a start, entities that are missing are not reported before this is over: the
 # integrations they belong to may still be loading.
 START_GRACE: Final = timedelta(minutes=5)
+# A contact or cover that is unavailable stays as it was last known – for this long. After that
+# a dead battery would otherwise keep a window open for ever.
+UNAVAILABLE_GRACE: Final = timedelta(hours=1)
 # How far back a new room learns from the recorder (its default keeps ten days).
 HISTORY: Final = timedelta(days=10)

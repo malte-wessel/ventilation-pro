@@ -89,30 +89,73 @@ def test_a_much_slower_airing_is_the_tilted_window() -> None:
     assert known.last.opening is Opening.TILTED
 
 
-def test_a_room_only_ever_tilted_learns_which_was_which_when_it_is_opened_wide() -> None:
+def test_a_room_only_ever_tilted_learns_which_was_which_once_it_is_opened_wide_twice() -> None:
     room = Room()
     room.airing(0, 40, excess=7.0, rate=0.006)
     assert room.rates().open.sessions == 1  # nothing to compare it with yet
+    # The first wide-open airing is only remembered: it could be a draught or a gust.
     room.airing(120, 5, excess=7.0, rate=0.04)
-    known = room.state.learned
-    assert room.rates().tilted.rate == pytest.approx(0.006 * sqrt(20 / 21), rel=0.02)
-    assert room.rates().tilted.sessions == 1
-    assert room.rates().open.rate == pytest.approx(0.04 * sqrt(20 / 21), rel=0.02)
+    assert room.rates().open.rate == pytest.approx(0.006 * sqrt(20 / 21), rel=0.02)
     assert room.rates().open.sessions == 1
-    assert known.last is not None
-    assert known.last.opening is Opening.OPEN
+    assert room.rates().tilted.sessions == 0
+    first = room.last()
+    assert first is not None
+    assert first.rate == pytest.approx(0.04 * sqrt(20 / 21), rel=0.02)
+    assert first.opening is Opening.OPEN
+    # The second one like it settles which was which.
+    room.airing(240, 5, excess=7.0, rate=0.042)
+    rates = room.rates()
+    assert rates.tilted.rate == pytest.approx(0.006 * sqrt(20 / 21), rel=0.02)
+    assert rates.tilted.sessions == 1
+    assert rates.open.rate == pytest.approx(0.042 * sqrt(20 / 21), rel=0.02)
+    assert rates.open.sessions == 2
+    assert rates.candidate is None
 
 
-def test_a_room_first_taken_for_tilted_is_corrected_by_a_much_slower_airing() -> None:
+def test_one_unusually_fast_airing_does_not_turn_open_into_tilted() -> None:
+    room = Room()
+    for start in (0, 120, 240):
+        room.airing(start, 5, excess=7.0, rate=0.05)
+    usual = room.rates().open.rate
+    room.airing(360, 5, excess=7.0, rate=0.25)  # a storm, or the door across the hall open
+    rates = room.rates()
+    assert rates.open == Cluster(usual, 3)
+    assert rates.tilted.sessions == 0
+    # a normal airing afterwards is still an open one, and the outlier is not confirmed by it
+    room.airing(480, 5, excess=7.0, rate=0.05)
+    assert room.rates().open.sessions == 4
+    assert room.rates().tilted.sessions == 0
+    last = room.last()
+    assert last is not None
+    assert last.opening is Opening.OPEN
+    # nor by a second outlier of quite another size
+    room.airing(600, 3, excess=7.0, rate=0.9)
+    assert room.rates().tilted.sessions == 0
+
+
+def test_a_draught_that_is_only_somewhat_faster_is_still_the_open_window() -> None:
+    room = Room()
+    room.airing(0, 5, excess=7.0, rate=0.05)
+    room.airing(120, 5, excess=7.0, rate=0.13)
+    assert room.rates().open.sessions == 2
+    assert room.rates().tilted.sessions == 0
+    assert room.rates().candidate is None
+
+
+def test_a_room_first_taken_for_tilted_is_corrected_by_two_much_slower_airings() -> None:
     room = Room()
     room.airing(0, 40, excess=12.0, rate=0.003)
     assert room.rates().tilted.sessions == 1
     room.airing(120, 60, excess=12.0, rate=0.0006)
-    known = room.state.learned
-    assert room.rates().open.rate == pytest.approx(0.003 * sqrt(20 / 21), rel=0.02)
-    assert room.rates().tilted.rate == pytest.approx(0.0006 * sqrt(20 / 21), rel=0.05)
-    assert known.last is not None
-    assert known.last.opening is Opening.TILTED
+    assert room.rates().tilted.rate == pytest.approx(0.003 * sqrt(20 / 21), rel=0.02)
+    room.airing(300, 60, excess=12.0, rate=0.0006)
+    rates = room.rates()
+    assert rates.open.rate == pytest.approx(0.003 * sqrt(20 / 21), rel=0.02)
+    assert rates.tilted.rate == pytest.approx(0.0006 * sqrt(20 / 21), rel=0.05)
+    assert rates.tilted.sessions == 2
+    last = room.last()
+    assert last is not None
+    assert last.opening is Opening.TILTED
 
 
 def test_an_unlearned_opening_follows_the_learned_one() -> None:

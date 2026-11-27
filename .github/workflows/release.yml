@@ -18,6 +18,11 @@ jobs:
           TAG="${GITHUB_REF_NAME#v}"
           test "$(jq -r .version custom_components/ventilation_pro/manifest.json)" = "$TAG"
           test "$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)" = "$TAG"
+      - uses: astral-sh/setup-uv@v6
+      - name: The tagged commit passes the checks
+        run: |
+          uv sync --frozen
+          scripts/check.sh
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

@@ -64,6 +64,10 @@ triggers:
   - trigger: state
     entity_id: sensor.kitchen_ventilation
     to: due
+    # not after a reload or restart, when the sensor comes back from "unavailable"
+    not_from:
+      - unavailable
+      - unknown
     for: "00:30:00"
 conditions:
   - condition: time
@@ -84,6 +88,7 @@ alias: Close the kitchen window
 triggers:
   - trigger: state
     entity_id: sensor.kitchen_ventilation
+    from: airing
     to: close
     for: "00:02:00"
 actions:

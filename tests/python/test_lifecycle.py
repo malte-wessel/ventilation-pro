@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 
 from custom_components.ventilation_pro.const import DOMAIN
+from custom_components.ventilation_pro.controller import RoomController
 from custom_components.ventilation_pro.store import VentilationStore
 from tests.python.conftest import (
     KITCHEN_WINDOW,
@@ -293,18 +296,62 @@ async def test_a_store_from_a_newer_version_is_refused_untouched(
     assert hass_storage[DOMAIN] == newer
 
 
-async def test_a_store_from_a_newer_minor_version_still_loads(
-    hass: HomeAssistant, setup_house: Setup, hass_storage: dict[str, Any]
+async def test_a_store_from_a_newer_minor_version_is_refused_untouched_too(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
-    # A downgrade from a newer beta: unknown keys are ignored, known ones are used.
+    # Home Assistant would rewrite it at this, older, version: what the newer release added
+    # would be gone, and that release would migrate its own data a second time.
     entry = house_entry()
     kitchen = room_id(entry, "Kitchen")
-    hass_storage[DOMAIN] = store_of({kitchen: stored_room(something_new=[1, 2])}, minor=99)
-    await setup_house(entry)
+    newer = store_of({kitchen: stored_room(something_new=[1, 2])}, minor=99)
+    newer["data"]["more"] = True
+    hass_storage[DOMAIN] = newer
+    before = json.dumps(newer, sort_keys=True)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert json.dumps(hass_storage[DOMAIN], sort_keys=True) == before
+
+
+async def test_one_rooms_history_failing_does_not_keep_the_others_from_theirs(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    asked: list[str] = []
+
+    async def learn(room: RoomController) -> bool:
+        asked.append(room.name)
+        if room.name == "Kitchen":
+            raise RuntimeError("the recorder had a bad moment")
+        return False
+
+    with patch.object(RoomController, "async_learn_from_history", learn):
+        entry = await setup_house()
+    assert asked == ["Kitchen", "Hall"]
     assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(ROOM).state == "idle"  # type: ignore[union-attr]
+
+
+async def test_a_reload_brings_the_entities_back_with_what_the_rooms_say(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    entry = await setup_house()
     set_air(hass, "kitchen", humidity=63.0)
     await hass.async_block_till_done()
-    assert hass.states.get(ROOM).attributes["minutes"] == 5  # type: ignore[union-attr]
+    seen: list[tuple[str | None, str | None]] = []
+
+    @callback
+    def note(event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        seen.append((old.state if old else None, new.state if new else None))
+
+    stop = async_track_state_change_event(hass, [ROOM], note)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stop()
+    # Home Assistant itself makes an unloaded entity unavailable; it comes back as "due" at
+    # once, not as "unavailable" a second time before the room has looked.
+    assert seen == [("due", "unavailable"), ("unavailable", "due")]
 
 
 async def test_a_store_from_an_older_minor_version_is_migrated(

@@ -535,6 +535,13 @@ async def test_german_names(hass: HomeAssistant, setup_house: Setup) -> None:
 
 # --- units, contacts that drop out, covers ------------------------------------------------------
 
+COVERED_KITCHEN: dict[str, Any] = {
+    **KITCHEN,
+    "contacts": [{"entity": KITCHEN_WINDOW, "door": False, "cover": "cover.kitchen_shutter"}],
+    "glass_factor": 0.5,
+    "glass_factor_covered": 0.7,
+}
+
 
 async def test_fahrenheit_sensors_are_converted(hass: HomeAssistant, setup_house: Setup) -> None:
     hass.config.units = US_CUSTOMARY_SYSTEM
@@ -590,6 +597,33 @@ async def test_a_contact_that_drops_out_does_not_close_the_window(
     assert state(hass, ROOM).state == "idle"
 
 
+async def test_a_contact_that_stays_away_is_closed_after_an_hour(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup_house()
+    set_outdoor(hass, 18.0, 60.0)  # mild: an open window is just "open", for as long as it is
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    hass.states.async_set(KITCHEN_WINDOW, "unavailable")  # its battery died; someone closed it
+    await advance(hass, freezer, 59 * 60)
+    assert state(hass, ROOM).state == "open"
+    await advance(hass, freezer, 2 * 60)
+    assert state(hass, ROOM).state == "idle"
+
+
+async def test_a_cover_that_stays_away_no_longer_shields_its_window(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set("cover.kitchen_shutter", "closed", {"current_position": 0})
+    await setup_house(house_entry({"Kitchen": COVERED_KITCHEN}))
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    hass.states.async_set("cover.kitchen_shutter", "unavailable", {})
+    await advance(hass, freezer, 30 * 60)
+    assert state(hass, ROOM).attributes["opening"] == "covered"
+    await advance(hass, freezer, 31 * 60)
+    assert state(hass, ROOM).attributes["opening"] == "unknown"
+
+
 async def test_a_contact_that_is_removed_counts_as_closed(
     hass: HomeAssistant, setup_house: Setup
 ) -> None:
@@ -600,14 +634,6 @@ async def test_a_contact_that_is_removed_counts_as_closed(
     hass.states.async_remove(KITCHEN_WINDOW)
     await hass.async_block_till_done()
     assert state(hass, ROOM).state == "idle"
-
-
-COVERED_KITCHEN: dict[str, Any] = {
-    **KITCHEN,
-    "contacts": [{"entity": KITCHEN_WINDOW, "door": False, "cover": "cover.kitchen_shutter"}],
-    "glass_factor": 0.5,
-    "glass_factor_covered": 0.7,
-}
 
 
 async def test_a_window_behind_a_closed_cover_is_a_covered_airing(

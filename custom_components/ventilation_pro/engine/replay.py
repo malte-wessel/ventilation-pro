@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .model import (
     Contact,
@@ -17,6 +17,10 @@ from .model import (
     RoomState,
 )
 from .room import step
+from .session import interrupt
+
+# This long without a word from any source of a room, a recording was not being made.
+SILENCE = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -115,7 +119,14 @@ def replay(config: RoomConfig, layout: Layout, events: Iterable[Event], until: d
     numbers: dict[str, Reading] = {}
     openings: dict[str, Opening] = {}
     closed_covers: set[str] = set()
+    heard: datetime | None = None
     for event in sorted(events, key=lambda event: event.at):
+        # Live knows when Home Assistant was not running and takes an airing it did not watch
+        # for one of unknown length. A recording only shows it as silence: with a window open,
+        # none of the room's sources says anything for a long time.
+        if heard is not None and event.at - heard > SILENCE:
+            interrupt(state)
+        heard = event.at
         if isinstance(event.value, Opening):
             openings[event.key] = event.value
         elif event.value is True:
