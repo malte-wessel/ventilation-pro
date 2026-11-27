@@ -20,23 +20,44 @@ from tests.python.conftest import (
     room_id,
     set_air,
     set_contact,
+    set_outdoor,
 )
 
 ROOM = "sensor.kitchen_ventilation"
-LEARNED: dict[str, Any] = {
-    "open": {"rate": 0.06, "sessions": 3},
-    "tilted": {"rate": 0.01, "sessions": 0},
-    "rebound": 0.2,
-    "drop": None,
-    "days": 2,
-    "last_day": "2026-01-09",
-    "last": None,
-}
 
 
 def stored_room(**overrides: Any) -> dict[str, Any]:
-    room = {"replayed": True, "learned": LEARNED, "session": None, "rebound": None}
-    return {**room, "closed_at": None, **overrides}
+    """A stored room that has learned a fast rate with one window open."""
+    nothing = {"rate": 0.0, "sessions": 0}
+    learned = {
+        "rates": {
+            "1": {"open": {"rate": 0.06, "sessions": 3}, "tilted": nothing, "covered": nothing}
+        },
+        "rebound": 0.2,
+        "drop": None,
+        "days": 2,
+        "last_day": "2026-01-09",
+        "last": None,
+    }
+    room: dict[str, Any] = {
+        "replayed": True,
+        "learned": learned,
+        "session": None,
+        "rebound": None,
+        "closed_at": None,
+        "humid": False,
+        "condensing": False,
+        "helps": False,
+        "openings": {},
+        "closed_covers": [],
+    }
+    return {**room, **overrides}
+
+
+def store_of(rooms: dict[str, dict[str, Any]], *, minor: int = 2) -> dict[str, Any]:
+    """The store file with these rooms."""
+    data = {"rooms": rooms, "saved_at": None}
+    return {"version": 1, "minor_version": minor, "key": DOMAIN, "data": data}
 
 
 async def test_removing_the_integration_removes_everything(
@@ -103,12 +124,7 @@ async def test_what_a_room_learned_survives_a_restart(
 ) -> None:
     entry = house_entry()
     kitchen = room_id(entry, "Kitchen")
-    hass_storage[DOMAIN] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": DOMAIN,
-        "data": {"rooms": {kitchen: stored_room()}},
-    }
+    hass_storage[DOMAIN] = store_of({kitchen: stored_room()})
     await setup_house(entry)
     set_air(hass, "kitchen", humidity=63.0)
     await hass.async_block_till_done()
@@ -119,7 +135,10 @@ async def test_what_a_room_learned_survives_a_restart(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(ROOM).attributes["minutes"] == 5  # type: ignore[union-attr]
-    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["open"]["sessions"] == 3
+    assert (
+        hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["rates"]["1"]["open"]["sessions"]
+        == 3
+    )
 
 
 async def test_a_running_airing_survives_a_restart(
@@ -140,6 +159,107 @@ async def test_a_running_airing_survives_a_restart(
     assert room.attributes["remaining_minutes"] == 6  # counted from when the window opened
     await advance(hass, freezer, 6 * 60)
     assert hass.states.get(ROOM).state == "close"  # type: ignore[union-attr]
+
+
+async def test_a_window_closed_while_home_assistant_was_down_teaches_nothing(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = await setup_house()
+    kitchen = room_id(entry, "Kitchen")
+    set_air(hass, "kitchen", excess=7.0)
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    for minute in range(1, 5):
+        await advance(hass, freezer, 60)
+        set_air(hass, "kitchen", excess=7.0 * 0.94**minute)
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    freezer.tick(26 * 60)  # down for 26 minutes; the window was closed after one of them
+    set_contact(hass, KITCHEN_WINDOW, is_open=False)
+    set_air(hass, "kitchen", excess=5.4)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await advance(hass, freezer, 180)
+    await advance(hass, freezer, 60)
+    learned = hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]
+    assert learned["last"] is not None  # it was an airing
+    assert learned["last"]["rate"] is None  # of unknown length: no rate from it
+    assert learned["rates"] == {}
+
+
+async def test_a_short_restart_does_not_spoil_a_running_airing(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = await setup_house()
+    kitchen = room_id(entry, "Kitchen")
+    set_air(hass, "kitchen", excess=7.0)
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    for minute in range(1, 6):
+        await advance(hass, freezer, 60)
+        set_air(hass, "kitchen", excess=7.0 * 0.94**minute)
+        await hass.async_block_till_done()
+        if minute == 2:  # a restart of a minute in between
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            freezer.tick(60)
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done(wait_background_tasks=True)
+    set_contact(hass, KITCHEN_WINDOW, is_open=False)
+    await advance(hass, freezer, 180)
+    await advance(hass, freezer, 60)
+    learned = hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]
+    assert learned["rates"]["1"]["open"]["sessions"] == 1
+
+
+async def test_reports_do_not_postpone_the_write(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = await setup_house()
+    kitchen = room_id(entry, "Kitchen")
+    await advance(hass, freezer, 60)
+    hass_storage.pop(DOMAIN)
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)  # a session starts: worth a prompt write
+    for step in range(5):  # … and the sensors keep reporting every ten seconds
+        await advance(hass, freezer, 10)
+        set_air(hass, "kitchen", humidity=45.0 - 0.1 * step)
+    assert DOMAIN in hass_storage
+    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["session"] is not None
+
+
+async def test_a_window_left_open_does_not_keep_writing(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup_house()
+    set_outdoor(hass, 19.0, 60.0)
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    writes: list[int] = []
+    to_write = VentilationStore._to_write
+
+    def count(store: VentilationStore) -> Any:
+        writes.append(1)
+        return to_write(store)
+
+    with patch.object(VentilationStore, "_to_write", count):
+        for minute in range(60):  # the first hour its samples may still teach something
+            await advance(hass, freezer, 60)
+            set_air(hass, "kitchen", humidity=45.0 + 0.01 * minute)
+        first_hour = len(writes)
+        for minute in range(300):  # after that there is nothing worth keeping
+            await advance(hass, freezer, 60)
+            set_air(hass, "kitchen", humidity=46.0 + 0.01 * minute)
+    assert first_hour <= 14  # every five minutes at most
+    assert len(writes) - first_hour <= 2
 
 
 async def test_the_store_is_written_only_when_something_changed(
@@ -179,12 +299,7 @@ async def test_a_store_from_a_newer_minor_version_still_loads(
     # A downgrade from a newer beta: unknown keys are ignored, known ones are used.
     entry = house_entry()
     kitchen = room_id(entry, "Kitchen")
-    hass_storage[DOMAIN] = {
-        "version": 1,
-        "minor_version": 99,
-        "key": DOMAIN,
-        "data": {"rooms": {kitchen: stored_room(something_new=[1, 2])}},
-    }
+    hass_storage[DOMAIN] = store_of({kitchen: stored_room(something_new=[1, 2])}, minor=99)
     await setup_house(entry)
     assert entry.state is ConfigEntryState.LOADED
     set_air(hass, "kitchen", humidity=63.0)
@@ -197,12 +312,31 @@ async def test_a_store_from_an_older_minor_version_is_migrated(
 ) -> None:
     entry = house_entry()
     kitchen = room_id(entry, "Kitchen")
+    # 1.1 knew one open and one tilted rate per room, whatever was open
+    old = {
+        "replayed": True,
+        "learned": {
+            "open": {"rate": 0.06, "sessions": 3},
+            "tilted": {"rate": 0.01, "sessions": 0},
+            "rebound": 0.2,
+            "drop": None,
+            "days": 2,
+            "last_day": "2026-01-09",
+            "last": None,
+        },
+        "session": None,
+        "rebound": None,
+        "closed_at": None,
+    }
     hass_storage[DOMAIN] = {
         "version": 1,
-        "minor_version": 0,
+        "minor_version": 1,
         "key": DOMAIN,
-        "data": {"rooms": {kitchen: stored_room()}},
+        "data": {"rooms": {kitchen: old}},
     }
     await setup_house(entry)
     assert entry.state is ConfigEntryState.LOADED
-    assert hass_storage[DOMAIN]["minor_version"] == 1
+    assert hass_storage[DOMAIN]["minor_version"] == 2
+    set_air(hass, "kitchen", humidity=63.0)
+    await hass.async_block_till_done()
+    assert hass.states.get(ROOM).attributes["minutes"] == 5  # type: ignore[union-attr]

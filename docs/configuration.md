@@ -46,6 +46,7 @@ an open-plan floor.
 | Contact that knows tilted | none | A sensor with the states `closed`, `tilted` and `open`, such as a window handle. Without one, tilted and open are told apart by how fast the air dries. |
 | Room temperature | The mean of the sensors | A thermostat (its current temperature) or a temperature sensor that represents the room. |
 | Glass factor | 0.7 | How warm the coldest pane is between outdoor (0) and room temperature (1). See below. |
+| Glass factor with covers closed | none | Optional. Applies while every cover of the room's windows (next step) is closed: a shutter keeps the pane warmer. Empty: covers do not matter for the pane. |
 
 ### Step 2: sensors and contacts
 
@@ -54,6 +55,11 @@ an open-plan floor.
   when the device has one.
 - **For each contact: is it a door?** Mark doors people walk through. A door counts as an airing
   only after five minutes open.
+- **For each contact: the cover in front of it**, if it has a shutter or blind. An open window
+  behind a closed cover airs far more slowly; the room then learns that as a rate of its own
+  instead of mistaking it for a tilted window. A cover counts as closed up to 20 % open.
+
+Temperature sensors may report in °C, °F or K.
 
 ### Choosing the glass factor
 
@@ -64,7 +70,10 @@ an open-plan floor.
 | Roof windows, older double glazing | 0.55 – 0.65 |
 | Single glazing | 0.45 |
 
-Tune it by observation on a cold morning:
+If the room's windows have shutters that are down at night, the panes stay warmer then. A
+second factor about 0.05 to 0.1 higher is a starting point for "with covers closed".
+
+Tune both by observation on a cold morning:
 
 - a pane fogs but the room did not warn → lower the factor by 0.05,
 - the room warns but the panes stay dry → raise it.
@@ -72,7 +81,14 @@ Tune it by observation on a cold morning:
 ### Changing a room
 
 **⋮ → Change room** on the room. What the room learned is kept. If you change its windows and
-doors, the form asks whether to keep it: the rates were learned with the old ones.
+doors, the form asks whether to keep it: the rates were learned with the old ones. Adding or
+removing a cover does not ask.
+
+### Names
+
+A room named like the area of its first humidity sensor gets the device *Ventilation* in that
+area (`sensor.kitchen_ventilation`). Any other name becomes part of the device's name
+(*Dining Ventilation*), so two rooms can share an area.
 
 ### Removing a room
 

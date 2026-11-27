@@ -14,6 +14,22 @@ set_window:
             - closed
             - tilted
             - open
+set_cover:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: dev_house
+          domain: cover
+          multiple: true
+    position:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
 set_outdoor:
   fields:
     temperature:

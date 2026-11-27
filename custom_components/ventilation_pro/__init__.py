@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, UnsupportedStorageVersionError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.start import async_at_started
@@ -19,8 +18,6 @@ from .controller import RoomController
 from .issues import SourceWatch
 from .services import async_setup_services
 from .store import VentilationStore
-
-_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -61,7 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: VentilationConfigEntry) 
         for subentry_id, subentry in rooms_config.items()
     }
     entry.runtime_data = VentilationData(store, rooms)
-    watch = SourceWatch(hass, entry, rooms.values())
+    # After a reload the other integrations are up: say at once what is missing. During a start
+    # they may still be loading.
+    watch = SourceWatch(hass, entry, rooms.values(), at_once=hass.state is CoreState.running)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _learn(new_rooms: list[RoomController]) -> None:
@@ -111,17 +110,13 @@ async def async_remove_entry(hass: HomeAssistant, _entry: ConfigEntry) -> None:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Bring an older config entry up to date; refuse one from a newer version."""
-    if entry.version > VentilationProConfigFlow.VERSION:
-        _LOGGER.error(
-            "Config entry version %s.%s is newer than this version of Ventilation Pro supports",
-            entry.version,
-            entry.minor_version,
+    """Bring an entry of an older minor version up to date.
+
+    An entry of a newer major version never gets here: Home Assistant refuses it. One of a newer
+    minor version is left as it is – lowering it would make the newer release migrate it again.
+    """
+    if entry.minor_version < VentilationProConfigFlow.MINOR_VERSION:
+        hass.config_entries.async_update_entry(
+            entry, minor_version=VentilationProConfigFlow.MINOR_VERSION
         )
-        return False
-    hass.config_entries.async_update_entry(
-        entry,
-        version=VentilationProConfigFlow.VERSION,
-        minor_version=VentilationProConfigFlow.MINOR_VERSION,
-    )
     return True

@@ -22,8 +22,9 @@ when it would get too cold.
 - **Close when dry, not after a timer.** The target accounts for the moisture that returns from
   walls and furniture after closing.
 - **A limit by outdoor temperature**, shortened for rooms that cool fast.
-- **Learns per room** how fast it exchanges air, with windows open and tilted, and tells the two
-  apart by how fast the air dries. A new room learns from the recorder's history on day one.
+- **Learns per room** how fast it exchanges air – per number of open windows, open or tilted,
+  and behind a closed shutter – and tells tilted from open by how fast the air dries. A new room
+  learns from the recorder's history on day one.
 - **Ignores doors people walk through** and contacts that bounce.
 - **Entities only.** One sensor per room with a handful of attributes, a condensation risk for
   automations, diagnostic sensors. No cards, no notifications, no cloud.

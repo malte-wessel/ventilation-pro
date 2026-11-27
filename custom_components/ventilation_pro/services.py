@@ -54,7 +54,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
             room.reset_learning()
 
     async def relearn_from_history(call: ServiceCall) -> None:
-        for room in _rooms(hass, call):
+        rooms = _rooms(hass, call)
+        if "recorder" not in hass.config.components:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_recorder")
+        for room in rooms:
             await room.async_learn_from_history()
 
     hass.services.async_register(DOMAIN, SERVICE_RESET_LEARNING, reset_learning, schema=SCHEMA)

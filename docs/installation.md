@@ -8,6 +8,7 @@
 - Per room at least one temperature and one relative humidity sensor at the same spot – most
   radiator thermostats and room sensors have both.
 - Optional, but needed for the countdown and "close": window and door contact sensors.
+- Optional: the covers (shutters, blinds) in front of windows.
 - Optional: the recorder (on by default). A new room learns from its history.
 
 ## Install with HACS

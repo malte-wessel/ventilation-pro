@@ -13,6 +13,7 @@ from custom_components.ventilation_pro.engine.learn import (
     reference_rate,
 )
 from custom_components.ventilation_pro.engine.model import (
+    COVER_RATIO,
     SEED_RATE,
     TILT_RATIO,
     Cluster,
@@ -20,7 +21,7 @@ from custom_components.ventilation_pro.engine.model import (
     Opening,
     RoomState,
 )
-from tests.python.engine.support import Room, at
+from tests.python.engine.support import Room, at, learned
 
 # Two windows wide open on a winter day: 7.0 → 5.2 g/m³ in five minutes at 21 K.
 FAST = log(7.0 / 5.2) / 5
@@ -40,13 +41,13 @@ def test_rates_are_normalised_to_twenty_kelvin_and_back() -> None:
 def test_the_first_airing_replaces_the_seed() -> None:
     room = Room()
     room.airing(0, 5, excess=7.0, rate=FAST)
-    learned = room.state.learned
-    assert 0.055 <= learned.open.rate <= 0.06
-    assert learned.open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
-    assert learned.open.sessions == 1
-    assert learned.tilted.sessions == 0
-    assert learned.days == 1
-    last = learned.last
+    known = room.state.learned
+    assert 0.055 <= room.rates().open.rate <= 0.06
+    assert room.rates().open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
+    assert room.rates().open.sessions == 1
+    assert room.rates().tilted.sessions == 0
+    assert known.days == 1
+    last = known.last
     assert last is not None
     assert last.closed_at == at(5)
     assert last.minutes == 5.0
@@ -59,18 +60,18 @@ def test_the_first_airing_replaces_the_seed() -> None:
 def test_the_same_window_at_another_temperature_learns_the_same_rate() -> None:
     mild = Room()
     mild.airing(0, 5, excess=4.0, rate=FAST_REFERENCE * sqrt(10 / 20), outdoor=11.0)
-    assert mild.state.learned.open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
+    assert mild.rates().open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
 
 
 def test_later_airings_move_the_rate_a_step() -> None:
     room = Room()
     room.airing(0, 5, excess=7.0, rate=FAST)
-    first = room.state.learned.open.rate
+    first = room.rates().open.rate
     room.airing(120, 5, excess=7.0, rate=FAST / 2)
-    learned = room.state.learned
-    assert learned.open.sessions == 2
-    assert learned.open.rate == pytest.approx(first * 0.5**0.3, rel=0.01)
-    assert learned.days == 1  # the same day
+    known = room.state.learned
+    assert room.rates().open.sessions == 2
+    assert room.rates().open.rate == pytest.approx(first * 0.5**0.3, rel=0.01)
+    assert known.days == 1  # the same day
     room.airing(DAY + 120, 5, excess=7.0, rate=FAST)
     assert room.state.learned.days == 2
 
@@ -79,39 +80,39 @@ def test_a_much_slower_airing_is_the_tilted_window() -> None:
     room = Room()
     room.airing(0, 5, excess=7.0, rate=FAST)
     room.airing(120, 40, excess=7.0, rate=0.008)
-    learned = room.state.learned
-    assert learned.open.sessions == 1
-    assert learned.open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
-    assert learned.tilted.sessions == 1
-    assert learned.tilted.rate == pytest.approx(0.008 * sqrt(20 / 21), rel=0.02)
-    assert learned.last is not None
-    assert learned.last.opening is Opening.TILTED
+    known = room.state.learned
+    assert room.rates().open.sessions == 1
+    assert room.rates().open.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
+    assert room.rates().tilted.sessions == 1
+    assert room.rates().tilted.rate == pytest.approx(0.008 * sqrt(20 / 21), rel=0.02)
+    assert known.last is not None
+    assert known.last.opening is Opening.TILTED
 
 
 def test_a_room_only_ever_tilted_learns_which_was_which_when_it_is_opened_wide() -> None:
     room = Room()
     room.airing(0, 40, excess=7.0, rate=0.006)
-    assert room.state.learned.open.sessions == 1  # nothing to compare it with yet
+    assert room.rates().open.sessions == 1  # nothing to compare it with yet
     room.airing(120, 5, excess=7.0, rate=0.04)
-    learned = room.state.learned
-    assert learned.tilted.rate == pytest.approx(0.006 * sqrt(20 / 21), rel=0.02)
-    assert learned.tilted.sessions == 1
-    assert learned.open.rate == pytest.approx(0.04 * sqrt(20 / 21), rel=0.02)
-    assert learned.open.sessions == 1
-    assert learned.last is not None
-    assert learned.last.opening is Opening.OPEN
+    known = room.state.learned
+    assert room.rates().tilted.rate == pytest.approx(0.006 * sqrt(20 / 21), rel=0.02)
+    assert room.rates().tilted.sessions == 1
+    assert room.rates().open.rate == pytest.approx(0.04 * sqrt(20 / 21), rel=0.02)
+    assert room.rates().open.sessions == 1
+    assert known.last is not None
+    assert known.last.opening is Opening.OPEN
 
 
 def test_a_room_first_taken_for_tilted_is_corrected_by_a_much_slower_airing() -> None:
     room = Room()
     room.airing(0, 40, excess=12.0, rate=0.003)
-    assert room.state.learned.tilted.sessions == 1
+    assert room.rates().tilted.sessions == 1
     room.airing(120, 60, excess=12.0, rate=0.0006)
-    learned = room.state.learned
-    assert learned.open.rate == pytest.approx(0.003 * sqrt(20 / 21), rel=0.02)
-    assert learned.tilted.rate == pytest.approx(0.0006 * sqrt(20 / 21), rel=0.05)
-    assert learned.last is not None
-    assert learned.last.opening is Opening.TILTED
+    known = room.state.learned
+    assert room.rates().open.rate == pytest.approx(0.003 * sqrt(20 / 21), rel=0.02)
+    assert room.rates().tilted.rate == pytest.approx(0.0006 * sqrt(20 / 21), rel=0.05)
+    assert known.last is not None
+    assert known.last.opening is Opening.TILTED
 
 
 def test_an_unlearned_opening_follows_the_learned_one() -> None:
@@ -119,20 +120,28 @@ def test_an_unlearned_opening_follows_the_learned_one() -> None:
     assert cluster_rate(seeds, Opening.OPEN) == SEED_RATE
     assert cluster_rate(seeds, Opening.UNKNOWN) == SEED_RATE
     assert cluster_rate(seeds, Opening.TILTED) == pytest.approx(SEED_RATE / TILT_RATIO)
-    only_open = Learned(open=Cluster(0.06, 2))
+    assert cluster_rate(seeds, Opening.COVERED) == pytest.approx(SEED_RATE / COVER_RATIO)
+    only_open = learned(open=Cluster(0.06, 2))
     assert cluster_rate(only_open, Opening.TILTED) == pytest.approx(0.01)
-    only_tilted = Learned(tilted=Cluster(0.004, 2))
+    assert cluster_rate(only_open, Opening.COVERED) == pytest.approx(0.015)
+    only_tilted = learned(tilted=Cluster(0.004, 2))
     assert cluster_rate(only_tilted, Opening.OPEN) == pytest.approx(0.024)
     assert cluster_rate(only_tilted, Opening.TILTED) == 0.004
-    both = Learned(open=Cluster(0.05, 1), tilted=Cluster(0.02, 1))
-    assert cluster_rate(both, Opening.OPEN) == 0.05
-    assert cluster_rate(both, Opening.TILTED) == 0.02
+    assert cluster_rate(only_tilted, Opening.COVERED) == pytest.approx(0.006)
+    only_covered = learned(covered=Cluster(0.005, 1))
+    assert cluster_rate(only_covered, Opening.OPEN) == pytest.approx(0.02)
+    assert cluster_rate(only_covered, Opening.COVERED) == 0.005
+    assert cluster_rate(only_covered, Opening.TILTED) == pytest.approx(0.02 / TILT_RATIO)
+    every = learned(open=Cluster(0.05, 1), tilted=Cluster(0.02, 1), covered=Cluster(0.03, 1))
+    assert cluster_rate(every, Opening.OPEN) == 0.05
+    assert cluster_rate(every, Opening.TILTED) == 0.02
+    assert cluster_rate(every, Opening.COVERED) == 0.03
 
 
 def test_a_rate_belongs_to_the_nearer_opening_on_a_log_scale() -> None:
-    learned = Learned(open=Cluster(0.04, 1), tilted=Cluster(0.01, 1))
-    assert classify(learned, 0.021) is Opening.OPEN
-    assert classify(learned, 0.019) is Opening.TILTED
+    known = learned(open=Cluster(0.04, 1), tilted=Cluster(0.01, 1))
+    assert classify(known, 0.021) is Opening.OPEN
+    assert classify(known, 0.019) is Opening.TILTED
 
 
 def test_a_long_airing_is_fitted_through_all_its_samples() -> None:
@@ -142,8 +151,7 @@ def test_a_long_airing_is_fitted_through_all_its_samples() -> None:
     room.at(20.5, excess=7.0 * exp(-0.4))
     room.at(21, excess=3.0)  # one reading far off after closing
     room.at(23, excess=4.7)
-    learned = room.state.learned
-    assert learned.open.rate == pytest.approx(0.02 * sqrt(20 / 21), rel=0.02)
+    assert room.rates().open.rate == pytest.approx(0.02 * sqrt(20 / 21), rel=0.02)
 
 
 def test_a_sensor_that_only_catches_up_after_closing_still_teaches_start_to_end() -> None:
@@ -153,7 +161,7 @@ def test_a_sensor_that_only_catches_up_after_closing_still_teaches_start_to_end(
     room.at(20.5, excess=7.0)
     room.at(21, excess=6.0)
     room.at(23, excess=6.0)
-    assert room.state.learned.open.rate == pytest.approx(log(7 / 6) / 20.5 * sqrt(20 / 21))
+    assert room.rates().open.rate == pytest.approx(log(7 / 6) / 20.5 * sqrt(20 / 21))
 
 
 @pytest.mark.parametrize(
@@ -172,13 +180,13 @@ def test_an_airing_that_is_no_evidence_teaches_nothing(
 ) -> None:
     room = Room()
     room.airing(0, minutes, excess=excess, rate=rate, every=every, tail=5.0)
-    learned = room.state.learned
-    assert (learned.open.sessions, learned.tilted.sessions) == (0, 0)
-    assert learned.open.rate == SEED_RATE
-    assert learned.days == 0
-    assert learned.last is not None  # it still was an airing
-    assert learned.last.rate is None
-    assert learned.last.opening is Opening.UNKNOWN
+    known = room.state.learned
+    assert known.sessions == 0
+    assert cluster_rate(known, Opening.OPEN) == SEED_RATE
+    assert known.days == 0
+    assert known.last is not None  # it still was an airing
+    assert known.last.rate is None
+    assert known.last.opening is Opening.UNKNOWN
     assert room.state.rebound is None
 
 
@@ -189,25 +197,30 @@ def test_a_shower_during_the_airing_teaches_nothing() -> None:
         room.at(float(minute), excess=excess, window=True)
     room.at(5.5, excess=5.5)
     room.at(8, excess=5.5)
-    assert room.state.learned.open.sessions == 0
+    assert room.rates().open.sessions == 0
     assert room.state.learned.last is not None
 
 
 def test_stale_samples_are_no_evidence() -> None:
     room = Room()
     room.airing(0, 5, excess=7.0, rate=FAST, stale=True)
-    learned = room.state.learned
-    assert learned.open.sessions == 0
-    assert learned.last is not None
-    assert learned.last.end_excess is None
-    # a stale start cannot be compared with fresh samples either
+    assert room.state.learned.sessions == 0
+    last = room.last()
+    assert last is not None
+    assert last.end_excess is None
+
+
+def test_a_room_that_was_quiet_before_the_window_opened_still_learns() -> None:
+    # Sensors that report only changes say nothing in a steady room; their last value is the
+    # start of the airing all the same, and the reports during it show they are alive.
     room = Room()
     room.at(0, excess=7.0, window=True, stale=True)
     for minute in (1.0, 2.0, 3.0, 4.0, 5.0):
         room.at(minute, excess=7.0 * exp(-FAST * minute), window=True)
     room.at(5.5, excess=5.2)
     room.at(8, excess=5.2)
-    assert room.state.learned.open.sessions == 0
+    assert room.rates().open.sessions == 1
+    assert room.rates().open.rate == pytest.approx(FAST_REFERENCE, rel=0.1)
 
 
 def test_a_room_without_values_when_the_window_opened_learns_nothing() -> None:
@@ -218,22 +231,22 @@ def test_a_room_without_values_when_the_window_opened_learns_nothing() -> None:
         room.at(minute, excess=7.0 * exp(-FAST * minute), window=True)
     room.at(5.5, excess=5.2)
     room.at(8, excess=5.2)
-    learned = room.state.learned
-    assert learned.open.sessions == 0
-    assert learned.last is not None
-    assert learned.last.start_excess is None
-    assert learned.last.end_excess == pytest.approx(5.2)
+    known = room.state.learned
+    assert room.rates().open.sessions == 0
+    assert known.last is not None
+    assert known.last.start_excess is None
+    assert known.last.end_excess == pytest.approx(5.2)
 
 
 def test_a_contact_that_knows_the_position_labels_the_airing() -> None:
     room = Room()
     room.airing(0, 5, excess=7.0, rate=FAST, position=Opening.TILTED)
-    learned = room.state.learned
-    assert learned.tilted.sessions == 1  # however fast it was
-    assert learned.tilted.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
-    assert learned.open.sessions == 0
-    assert learned.last is not None
-    assert learned.last.opening is Opening.TILTED
+    known = room.state.learned
+    assert room.rates().tilted.sessions == 1  # however fast it was
+    assert room.rates().tilted.rate == pytest.approx(FAST_REFERENCE, rel=0.01)
+    assert room.rates().open.sessions == 0
+    assert known.last is not None
+    assert known.last.opening is Opening.TILTED
 
 
 def test_an_airing_that_went_from_tilted_to_open_teaches_nothing() -> None:
@@ -243,10 +256,10 @@ def test_an_airing_that_went_from_tilted_to_open_teaches_nothing() -> None:
         room.at(minute, excess=7.0 * exp(-FAST * minute), window=True, position=Opening.OPEN)
     room.at(5.5, excess=5.2)
     room.at(8, excess=5.2)
-    learned = room.state.learned
-    assert (learned.open.sessions, learned.tilted.sessions) == (0, 0)
-    assert learned.last is not None
-    assert learned.last.opening is Opening.OPEN
+    known = room.state.learned
+    assert (room.rates().open.sessions, room.rates().tilted.sessions) == (0, 0)
+    assert known.last is not None
+    assert known.last.opening is Opening.OPEN
 
 
 # --- cooling ----------------------------------------------------------------------------------
@@ -260,11 +273,14 @@ def test_how_fast_a_room_cools_is_learned_per_kelvin_to_outdoors() -> None:
     assert room.state.learned.drop == pytest.approx(0.7 * 1.5 / (5 * 21))
 
 
-def test_cooling_is_not_learned_when_it_is_almost_as_warm_outside() -> None:
+def test_an_airing_with_hardly_any_temperature_difference_teaches_nothing() -> None:
+    # Close to the outdoor temperature the stack effect no longer drives the exchange (wind
+    # does), so the rate cannot be put on the same scale as the others.
     room = Room()
     room.airing(0, 5, excess=4.0, rate=0.05, cooling=0.1, outdoor=18.0, outdoor_rh=50.0)
-    assert room.state.learned.open.sessions == 1
+    assert room.state.learned.sessions == 0
     assert room.state.learned.drop is None
+    assert room.last() is not None
 
 
 def test_a_room_that_got_warmer_did_not_cool() -> None:
@@ -345,7 +361,7 @@ def test_the_rebound_stays_between_nothing_and_most_of_it() -> None:
     room = Room()
     aired(room)
     room.at(36, excess=6.95)
-    assert room.state.learned.rebound == 0.8
+    assert room.state.learned.rebound == 0.6  # people add moisture in the same half hour
 
 
 def test_the_next_airing_ends_the_wait_for_the_rebound() -> None:

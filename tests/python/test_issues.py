@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.ventilation_pro.const import DOMAIN
@@ -43,8 +44,6 @@ async def test_a_room_reports_its_entities_that_are_gone(
     hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
 ) -> None:
     entry = await setup_house(house_entry({"Kitchen": WITH_GONE}))
-    assert issues(hass) == {}  # other integrations may still be loading
-    await advance(hass, freezer, GRACE)
     found = issues(hass)
     assert list(found) == [f"room_sources_missing_{room_id(entry, 'Kitchen')}"]
     issue = next(iter(found.values()))
@@ -132,3 +131,42 @@ async def test_issues_go_with_the_integration(
     # and nothing is raised while it is not running
     await advance(hass, freezer, 2 * GRACE)
     assert issues(hass) == {}
+
+
+async def test_after_a_reload_what_is_missing_shows_at_once(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await setup_house(house_entry({"Kitchen": WITH_GONE}))
+    # set up while Home Assistant was running: its integrations are loaded, no need to wait
+    assert len(issues(hass)) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(issues(hass)) == 1
+
+
+async def test_during_a_start_other_integrations_get_time_to_load(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.set_state(CoreState.starting)
+    await setup_house(house_entry({"Kitchen": WITH_GONE}))
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert issues(hass) == {}
+    await advance(hass, freezer, GRACE)
+    assert len(issues(hass)) == 1
+
+
+async def test_a_cover_that_is_gone_is_reported_too(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    room = {
+        **KITCHEN,
+        "contacts": [
+            {"entity": "binary_sensor.kitchen_window", "door": False, "cover": "cover.gone"}
+        ],
+    }
+    await setup_house(house_entry({"Kitchen": room}))
+    placeholders = next(iter(issues(hass).values())).translation_placeholders
+    assert placeholders is not None
+    assert placeholders["entities"] == "cover.gone"

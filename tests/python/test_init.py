@@ -58,3 +58,15 @@ async def test_older_minor_version_is_migrated(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert (entry.version, entry.minor_version) == (1, 1)
+
+
+async def test_newer_minor_version_is_left_alone(hass: HomeAssistant) -> None:
+    """An entry a later release wrote keeps its version: lowering it would migrate it twice."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=TITLE, options=HOUSE_OPTIONS, version=1, minor_version=5
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (entry.version, entry.minor_version) == (1, 5)

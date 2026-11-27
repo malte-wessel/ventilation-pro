@@ -119,7 +119,8 @@
             "contacts": "Windows and doors",
             "position_contact": "Contact that knows tilted",
             "room_temperature": "Room temperature",
-            "glass_factor": "Glass factor"
+            "glass_factor": "Glass factor",
+            "glass_factor_covered": "Glass factor with covers closed"
           },
           "data_description": {
             "name": "Empty: the area of the first humidity sensor.",
@@ -127,7 +128,8 @@
             "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
             "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
             "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
-            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry."
+            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry.",
+            "glass_factor_covered": "Optional. A closed shutter or blind keeps the pane warmer. Used while every cover you pick in the next step is closed; leave it empty to ignore covers for the pane."
           }
         },
         "reconfigure": {
@@ -138,7 +140,8 @@
             "contacts": "Windows and doors",
             "position_contact": "Contact that knows tilted",
             "room_temperature": "Room temperature",
-            "glass_factor": "Glass factor"
+            "glass_factor": "Glass factor",
+            "glass_factor_covered": "Glass factor with covers closed"
           },
           "data_description": {
             "name": "Empty: the area of the first humidity sensor.",
@@ -146,12 +149,13 @@
             "contacts": "Contact sensors of everything that airs the room. Without any, the room only says when airing is due.",
             "position_contact": "Optional: a sensor with the states closed, tilted and open (e.g. a window handle). Otherwise tilted and open are told apart by how fast the air dries.",
             "room_temperature": "Optional: a thermostat or temperature sensor that represents the room. Empty: the mean of the sensors above.",
-            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry."
+            "glass_factor": "How warm the coldest pane is between outdoor (0) and room temperature (1): 0.7 for ordinary double glazing, lower for roof windows and old panes. Lower it if a pane fogs without warning, raise it if the room warns while the panes stay dry.",
+            "glass_factor_covered": "Optional. A closed shutter or blind keeps the pane warmer. Used while every cover you pick in the next step is closed; leave it empty to ignore covers for the pane."
           }
         },
         "details": {
           "title": "Sensors and contacts",
-          "description": "For each humidity sensor the temperature sensor at the same spot – usually the same device. Mark contacts that are doors people walk through: a door only counts as airing after five minutes.",
+          "description": "For each humidity sensor the temperature sensor at the same spot – usually the same device. Mark contacts that are doors people walk through: a door only counts as airing after five minutes. If a window has a shutter or blind, pick it: an open window behind a closed cover airs far more slowly, and the room learns that as a rate of its own.",
           "data": {
             "temperature_1": "Temperature at {temperature_1}",
             "temperature_2": "Temperature at {temperature_2}",
@@ -166,7 +170,15 @@
             "door_5": "{door_5} is a door",
             "door_6": "{door_6} is a door",
             "door_7": "{door_7} is a door",
-            "door_8": "{door_8} is a door"
+            "door_8": "{door_8} is a door",
+            "cover_1": "Cover in front of {cover_1}",
+            "cover_2": "Cover in front of {cover_2}",
+            "cover_3": "Cover in front of {cover_3}",
+            "cover_4": "Cover in front of {cover_4}",
+            "cover_5": "Cover in front of {cover_5}",
+            "cover_6": "Cover in front of {cover_6}",
+            "cover_7": "Cover in front of {cover_7}",
+            "cover_8": "Cover in front of {cover_8}"
           }
         },
         "learning": {
@@ -244,10 +256,17 @@
             "state": {
               "open": "Open",
               "tilted": "Tilted",
+              "covered": "Behind a closed cover",
               "unknown": "Unknown"
             }
           }
         }
+      },
+      "humidity": {
+        "name": "Humidity"
+      },
+      "outdoor_absolute_humidity": {
+        "name": "Outdoor absolute humidity"
       },
       "dew_point": {
         "name": "Dew point"
@@ -264,17 +283,20 @@
       "air_exchange_rate": {
         "name": "Air exchange rate",
         "state_attributes": {
+          "windows": {
+            "name": "Windows"
+          },
           "open_rate": {
             "name": "Open"
           },
           "tilted_rate": {
             "name": "Tilted"
           },
-          "open_sessions": {
-            "name": "Airings open"
+          "covered_rate": {
+            "name": "Behind closed covers"
           },
-          "tilted_sessions": {
-            "name": "Airings tilted"
+          "sessions": {
+            "name": "Airings"
           },
           "days": {
             "name": "Days with airings"
@@ -305,11 +327,15 @@
           "rate": {
             "name": "Rate"
           },
+          "windows": {
+            "name": "Windows"
+          },
           "opening": {
             "name": "Opening",
             "state": {
               "open": "Open",
               "tilted": "Tilted",
+              "covered": "Behind a closed cover",
               "unknown": "Unknown"
             }
           }
@@ -359,7 +385,7 @@
     },
     "relearn_from_history": {
       "name": "Relearn from history",
-      "description": "Replaces what rooms learned by what the recorder's history of the last ten days teaches. Runs by itself when a room is added.",
+      "description": "Replaces what rooms learned by what the recorder's history of the last ten days teaches. A room whose history holds no airing that counts keeps what it knows. Runs by itself when a room is added.",
       "fields": {
         "device_id": {
           "name": "Rooms",
@@ -377,6 +403,9 @@
     },
     "not_a_room": {
       "message": "{device} is not a room of Ventilation Pro."
+    },
+    "no_recorder": {
+      "message": "There is no recorder to learn from: the recorder integration is not loaded."
     }
   }
 }

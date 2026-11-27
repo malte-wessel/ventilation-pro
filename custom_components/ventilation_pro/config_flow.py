@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
+from homeassistant.exceptions import UnsupportedStorageVersionError
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -35,11 +36,13 @@ import probatio as vol
 
 from .const import (
     CONF_CONTACTS,
+    CONF_COVER,
     CONF_DELTA_MIN,
     CONF_DEW_MARGIN,
     CONF_DOOR,
     CONF_ENTITY,
     CONF_GLASS_FACTOR,
+    CONF_GLASS_FACTOR_COVERED,
     CONF_HUMIDITY,
     CONF_MAX_DROP,
     CONF_OPEN_THRESHOLD,
@@ -258,6 +261,9 @@ def _room_schema(current: Mapping[str, Any], own: list[str]) -> vol.Schema:
             vol.Optional(
                 CONF_GLASS_FACTOR, default=current.get(CONF_GLASS_FACTOR, DEFAULT_GLASS_FACTOR)
             ): _number(0.4, 0.9, 0.05, ""),
+            vol.Optional(
+                CONF_GLASS_FACTOR_COVERED, description=suggested(CONF_GLASS_FACTOR_COVERED)
+            ): _number(0.4, 0.95, 0.05, ""),
         }
     )
 
@@ -271,6 +277,7 @@ def _form_of(data: Mapping[str, Any], title: str) -> dict[str, Any]:
         CONF_POSITION_CONTACT: data.get(CONF_POSITION_CONTACT),
         CONF_ROOM_TEMPERATURE: data.get(CONF_ROOM_TEMPERATURE),
         CONF_GLASS_FACTOR: data.get(CONF_GLASS_FACTOR, DEFAULT_GLASS_FACTOR),
+        CONF_GLASS_FACTOR_COVERED: data.get(CONF_GLASS_FACTOR_COVERED),
     }
 
 
@@ -280,7 +287,10 @@ async def async_forget_room(hass: HomeAssistant, entry: ConfigEntry, room_id: st
         await entry.runtime_data.rooms[room_id].async_forget()
         return
     store = VentilationStore(hass)
-    await store.async_load(set(entry.subentries))
+    try:
+        await store.async_load(set(entry.subentries))
+    except UnsupportedStorageVersionError:
+        return  # written by a newer version: not ours to change, and the entry will not load
     await store.async_drop(room_id)
 
 
@@ -344,6 +354,7 @@ class RoomSubentryFlow(ConfigSubentryFlow):
         # strings that show the sensor's or contact's name (placeholders) instead of an entity id.
         temperature_fields = {f"temperature_{i}": e for i, e in enumerate(humidity, start=1)}
         door_fields = {f"door_{i}": e for i, e in enumerate(contacts, start=1)}
+        cover_fields = {f"cover_{i}": e for i, e in enumerate(contacts, start=1)}
         stored = self._get_reconfigure_subentry().data if self._reconfiguring else {}
         if user_input is not None:
             self._data = {
@@ -352,12 +363,19 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                     for key, entity_id in temperature_fields.items()
                 ],
                 CONF_CONTACTS: [
-                    {CONF_ENTITY: entity_id, CONF_DOOR: bool(user_input.get(key))}
-                    for key, entity_id in door_fields.items()
+                    {
+                        CONF_ENTITY: entity_id,
+                        CONF_DOOR: bool(user_input.get(door)),
+                        # Stored only when there is one, like the other optional sources.
+                        **({CONF_COVER: user_input[cover]} if user_input.get(cover) else {}),
+                    }
+                    for (door, entity_id), cover in zip(
+                        door_fields.items(), cover_fields, strict=True
+                    )
                 ],
                 CONF_GLASS_FACTOR: self._form.get(CONF_GLASS_FACTOR, DEFAULT_GLASS_FACTOR),
             }
-            for key in (CONF_POSITION_CONTACT, CONF_ROOM_TEMPERATURE):
+            for key in (CONF_POSITION_CONTACT, CONF_ROOM_TEMPERATURE, CONF_GLASS_FACTOR_COVERED):
                 if self._form.get(key):
                     self._data[key] = self._form[key]
             if self._reconfiguring and self._openings(self._data) != self._openings(stored):
@@ -368,6 +386,10 @@ class RoomSubentryFlow(ConfigSubentryFlow):
         }
         known_doors = {
             contact[CONF_ENTITY]: contact[CONF_DOOR] for contact in stored.get(CONF_CONTACTS, [])
+        }
+        known_covers = {
+            contact[CONF_ENTITY]: contact.get(CONF_COVER)
+            for contact in stored.get(CONF_CONTACTS, [])
         }
         schema: dict[Any, Any] = {}
         placeholders: dict[str, str] = {}
@@ -380,9 +402,14 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 )
             )
             placeholders[key] = self._name_of(entity_id)
-        for key, entity_id in door_fields.items():
-            schema[vol.Optional(key, default=known_doors.get(entity_id, False))] = BooleanSelector()
-            placeholders[key] = self._name_of(entity_id)
+        for (door, entity_id), cover in zip(door_fields.items(), cover_fields, strict=True):
+            schema[vol.Optional(door, default=known_doors.get(entity_id, False))] = (
+                BooleanSelector()
+            )
+            schema[
+                vol.Optional(cover, description={"suggested_value": known_covers.get(entity_id)})
+            ] = EntitySelector(EntitySelectorConfig(domain="cover"))
+            placeholders[door] = placeholders[cover] = self._name_of(entity_id)
         return self.async_show_form(
             step_id="details",
             data_schema=vol.Schema(schema),

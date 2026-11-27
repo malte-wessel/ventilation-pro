@@ -13,7 +13,6 @@ def _sample(climate: Climate) -> Sample:
         at=climate.at,
         excess=climate.excess,
         temperature=climate.temperature,
-        outdoor=climate.outdoor_temperature,
         fresh=climate.fresh,
     )
 
@@ -25,6 +24,16 @@ def _finish(state: RoomState, session: Session, closed_at: datetime) -> None:
     state.closed_at = closed_at
     state.rebound = None
     conclude(state, session, closed_at)
+
+
+def _count_time(session: Session, now: datetime) -> None:
+    """Add the time since the last look to the windows that were open during it."""
+    if now - session.opened_at > MAX_EVIDENCE + END_DELAY:
+        return  # too long to teach anything: nothing left to keep count of (or to store)
+    elapsed = (now - (session.count_at or now)).total_seconds()
+    key = (session.count, session.covered)
+    session.seconds[key] = session.seconds.get(key, 0.0) + elapsed
+    session.count_at = now
 
 
 def _observe(session: Session, position: Opening, climate: Climate | None) -> None:
@@ -48,6 +57,16 @@ def _observe(session: Session, position: Opening, climate: Climate | None) -> No
         del session.samples[:-1]
 
 
+def interrupt(state: RoomState) -> None:
+    """Mark the running session as one that Home Assistant did not watch all the time.
+
+    A window closed while it was down looks as if it closed when it came back, so the airing's
+    length – and with it the rate – is not known.
+    """
+    if state.session is not None:
+        state.session.interrupted = True
+
+
 def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: datetime) -> None:
     """Follow the room's contacts and collect what the open session measures."""
     session = state.session
@@ -56,24 +75,37 @@ def advance(state: RoomState, inputs: Inputs, climate: Climate | None, now: date
         session = None
     if climate is not None:
         settle(state, climate, now)
-    is_open = any(contact.open for contact in inputs.contacts)
-    window = any(contact.open and not contact.door for contact in inputs.contacts)
+    # A window behind a closed cover hardly exchanges air: beside an uncovered one it does not
+    # count, and if every open one is covered the airing is a covered one.
+    uncovered = sum(contact.open and not contact.covered for contact in inputs.contacts)
+    behind_covers = sum(contact.open and contact.covered for contact in inputs.contacts)
+    count = uncovered or behind_covers
+    covered = not uncovered
     if session is None:
-        if not is_open:
+        if not count:
             return
         session = state.session = Session(
             opened_at=now,
-            start=_sample(climate) if climate else None,
-            door_only=not window,
+            start=climate,
+            door_only=True,
             stretch_at=now,
+            count=count,
+            covered=covered,
+            count_at=now,
         )
-    elif is_open and session.stretch_at is None:  # reopened before the session ended
+    elif count and session.stretch_at is None:  # reopened before the session ended
         session.stretch_at = now
         session.closed_at = None
-    elif not is_open and session.stretch_at is not None:
+        session.count, session.covered, session.count_at = count, covered, now
+    elif not count and session.stretch_at is not None:
+        _count_time(session, now)
+        session.count_at = None
         session.open_time += now - session.stretch_at
         session.stretch_at = None
         session.closed_at = now
-    if window:
+    elif count:
+        _count_time(session, now)
+        session.count, session.covered = count, covered
+    if any(contact.open and not contact.door for contact in inputs.contacts):
         session.door_only = False
     _observe(session, inputs.position, climate)

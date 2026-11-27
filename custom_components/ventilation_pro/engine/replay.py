@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -20,13 +20,22 @@ from .room import step
 
 
 @dataclass(frozen=True)
+class Source:
+    """A window or door contact by key, and the cover in front of it, if it has one."""
+
+    key: str
+    door: bool = False
+    cover: str | None = None
+
+
+@dataclass(frozen=True)
 class Layout:
     """Which sources feed a room, by key (entity ids on the Home Assistant side)."""
 
     pairs: tuple[tuple[str, str], ...]  # temperature, humidity
     outdoor_temperature: str
     outdoor_humidity: str
-    contacts: tuple[tuple[str, bool], ...] = ()  # key, whether it is a door
+    contacts: tuple[Source, ...] = ()
     room_temperature: str | None = None
     position: str | None = None  # a contact that tells tilted from open
 
@@ -42,24 +51,36 @@ class Layout:
     @property
     def openings(self) -> tuple[str, ...]:
         """The keys of everything that opens."""
-        keys = [key for key, _ in self.contacts]
+        keys = [contact.key for contact in self.contacts]
         if self.position:
             keys.append(self.position)
         return tuple(dict.fromkeys(keys))
 
+    @property
+    def covers(self) -> tuple[str, ...]:
+        """The keys of the covers in front of the room's windows."""
+        return tuple(dict.fromkeys(c.cover for c in self.contacts if c.cover))
+
 
 def collect(
-    layout: Layout, numbers: Mapping[str, Reading], openings: Mapping[str, Opening]
+    layout: Layout,
+    numbers: Mapping[str, Reading],
+    openings: Mapping[str, Opening],
+    closed_covers: Collection[str] = (),
 ) -> Inputs:
     """Build a room's inputs from the latest values by key.
 
     `openings` holds what is open right now: Opening.UNKNOWN for a plain contact, tilted or open
-    for one that tells them apart.
+    for one that tells them apart. `closed_covers` holds the covers that are closed.
     """
-    contacts = [Contact(key in openings, door) for key, door in layout.contacts]
+    contacts = [
+        Contact(contact.key in openings, contact.door, covered=contact.cover in closed_covers)
+        for contact in layout.contacts
+    ]
     position = openings.get(layout.position) if layout.position else None
     if layout.position:
         contacts.append(Contact(position is not None))
+    covers = layout.covers
     return Inputs(
         pairs=tuple(
             Pair(numbers.get(temperature), numbers.get(humidity))
@@ -70,6 +91,7 @@ def collect(
         contacts=tuple(contacts),
         room_temperature=numbers.get(layout.room_temperature) if layout.room_temperature else None,
         position=position or Opening.UNKNOWN,
+        covered=bool(covers) and all(cover in closed_covers for cover in covers),
     )
 
 
@@ -78,12 +100,13 @@ class Event:
     """A recorded change of one source.
 
     `value` is a number for sensors; for contacts an Opening while open (UNKNOWN for a plain
-    contact) and None when closed. None also drops a sensor's value (it became unavailable).
+    contact) and None when closed; for covers True while closed and False otherwise. None also
+    drops a sensor's value (it became unavailable).
     """
 
     at: datetime
     key: str
-    value: float | Opening | None
+    value: float | Opening | bool | None
 
 
 def replay(config: RoomConfig, layout: Layout, events: Iterable[Event], until: datetime) -> Learned:
@@ -91,15 +114,20 @@ def replay(config: RoomConfig, layout: Layout, events: Iterable[Event], until: d
     state = RoomState()
     numbers: dict[str, Reading] = {}
     openings: dict[str, Opening] = {}
+    closed_covers: set[str] = set()
     for event in sorted(events, key=lambda event: event.at):
         if isinstance(event.value, Opening):
             openings[event.key] = event.value
+        elif event.value is True:
+            closed_covers.add(event.key)
+        elif event.value is False:
+            closed_covers.discard(event.key)
         elif event.value is None:
             openings.pop(event.key, None)
             numbers.pop(event.key, None)
         else:
             numbers[event.key] = Reading(event.value, event.at)
-        step(config, state, collect(layout, numbers, openings), event.at)
+        step(config, state, collect(layout, numbers, openings, closed_covers), event.at)
     # A session that closed at the end of the history still has to finish.
-    step(config, state, collect(layout, numbers, openings), until)
+    step(config, state, collect(layout, numbers, openings, closed_covers), until)
     return state.learned

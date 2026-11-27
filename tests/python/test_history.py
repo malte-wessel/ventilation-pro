@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from math import exp, sqrt
+from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.recorder.core import Recorder
@@ -22,10 +23,12 @@ from tests.python.conftest import (
     KITCHEN_WINDOW,
     Setup,
     house_entry,
+    room_id,
     set_air,
     set_contact,
     set_outdoor,
 )
+from tests.python.test_lifecycle import store_of, stored_room
 
 RATE = "sensor.kitchen_ventilation_air_exchange_rate"
 # 7.0 g/m³ decaying by this per minute, at 21 K: the normalised rate per hour
@@ -131,3 +134,57 @@ async def test_history_is_read_once_and_again_on_request(
     assert state is not None
     assert float(state.state) == pytest.approx(PER_HOUR, rel=0.03)
     assert state.attributes["learned"] is True
+
+
+async def test_relearning_from_a_history_that_teaches_nothing_keeps_what_the_room_knows(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    entry = house_entry({"Kitchen": KITCHEN})
+    hass_storage[DOMAIN] = store_of({room_id(entry, "Kitchen"): stored_room()})
+    await setup_house(entry)
+    await async_wait_recording_done(hass)  # a recorder with states, but no airing
+    await hass.services.async_call(DOMAIN, "relearn_from_history", {}, blocking=True)
+    assert await rate(hass, entry) == (3.6, True)  # the 0.06 per minute it had learned
+
+
+async def test_a_recorded_cover_makes_the_airing_a_covered_one(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.tick(timedelta(hours=-2))
+    hass.states.async_set("cover.kitchen_shutter", "closed", {"current_position": 0})
+    freezer.tick(timedelta(hours=1))
+    await record_airing(hass, freezer)
+    room = {
+        **KITCHEN,
+        "contacts": [{"entity": KITCHEN_WINDOW, "door": False, "cover": "cover.kitchen_shutter"}],
+    }
+    entry = await setup_house(house_entry({"Kitchen": room}))
+    await rate(hass, entry)
+    state = hass.states.get(RATE)
+    assert state is not None
+    assert state.attributes["learned"] is True
+    assert state.attributes["covered_rate"] == pytest.approx(PER_HOUR, rel=0.03)
+    # with the cover up the room expects to be faster by the usual factor
+    assert state.attributes["open_rate"] == pytest.approx(4 * PER_HOUR, rel=0.03)
+
+
+async def test_recorded_fahrenheit_is_converted(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await record_airing(hass, freezer)
+    entry = await setup_house(house_entry({"Kitchen": KITCHEN}))
+    celsius, _ = await rate(hass, entry)
+    # The same history read as if its sensors reported °F: 21 "°F" is far below freezing, and
+    # so is the "outdoor" 0 – a different temperature difference, a different normalised rate.
+    for entity_id in ("sensor.kitchen_temperature", "sensor.outdoor_temperature"):
+        now = hass.states.get(entity_id)
+        assert now is not None
+        hass.states.async_set(entity_id, now.state, {**now.attributes, "unit_of_measurement": "°F"})
+    await hass.services.async_call(DOMAIN, "reset_learning", {}, blocking=True)
+    await hass.services.async_call(DOMAIN, "relearn_from_history", {}, blocking=True)
+    state = hass.states.get(RATE)
+    assert state is not None
+    assert float(state.state) != pytest.approx(celsius, rel=0.05)

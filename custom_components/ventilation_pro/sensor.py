@@ -13,18 +13,23 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
 
 from . import VentilationConfigEntry
-from .controller import RoomController
+from .const import CONF_OUTDOOR_HUMIDITY, CONF_OUTDOOR_TEMPERATURE
+from .controller import RoomController, read_number
 from .engine.learn import cluster_rate
 from .engine.model import Evaluation, Opening, State
+from .engine.room import outdoor_absolute_humidity
 from .entity import HouseEntity, RoomEntity
 
 GRAMS_PER_CUBIC_METER = "g/m³"
 PER_HOUR = "1/h"
+# The entities only read their room, which pushes; nothing to limit.
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,8 +40,29 @@ class MeasurementDescription(SensorEntityDescription):
 
 
 # Measurements are sensors of their own, not attributes of the recommendation: an attribute
-# change writes a recorder row of the whole state. All but the dew point start disabled.
+# change writes a recorder row of the whole state. The ones that explain a recommendation are
+# on from the start; the pane temperature and what the room learned are for those who look.
 MEASUREMENTS: tuple[MeasurementDescription, ...] = (
+    MeasurementDescription(
+        key="humidity",
+        translation_key="humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        value=lambda evaluation: evaluation.climate.humidity,
+    ),
+    MeasurementDescription(
+        key="absolute_humidity",
+        translation_key="absolute_humidity",
+        device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
+        native_unit_of_measurement=GRAMS_PER_CUBIC_METER,
+        value=lambda evaluation: evaluation.climate.absolute_humidity,
+    ),
+    MeasurementDescription(
+        key="moisture_excess",
+        translation_key="moisture_excess",
+        native_unit_of_measurement=GRAMS_PER_CUBIC_METER,
+        value=lambda evaluation: evaluation.climate.excess,
+    ),
     MeasurementDescription(
         key="dew_point",
         translation_key="dew_point",
@@ -52,21 +78,6 @@ MEASUREMENTS: tuple[MeasurementDescription, ...] = (
         entity_registry_enabled_default=False,
         value=lambda evaluation: evaluation.glass_temperature,
     ),
-    MeasurementDescription(
-        key="absolute_humidity",
-        translation_key="absolute_humidity",
-        device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
-        native_unit_of_measurement=GRAMS_PER_CUBIC_METER,
-        entity_registry_enabled_default=False,
-        value=lambda evaluation: evaluation.climate.absolute_humidity,
-    ),
-    MeasurementDescription(
-        key="moisture_excess",
-        translation_key="moisture_excess",
-        native_unit_of_measurement=GRAMS_PER_CUBIC_METER,
-        entity_registry_enabled_default=False,
-        value=lambda evaluation: evaluation.climate.excess,
-    ),
 )
 
 
@@ -81,7 +92,7 @@ async def async_setup_entry(
         entities: list[SensorEntity] = [Ventilation(room), ExchangeRate(room), LastAiring(room)]
         entities += [Measurement(room, description) for description in MEASUREMENTS]
         async_add_entities(entities, config_subentry_id=room_id)
-    async_add_entities([RoomsToVentilate(entry, rooms.values())])
+    async_add_entities([RoomsToVentilate(entry, rooms.values()), OutdoorAbsoluteHumidity(entry)])
 
 
 class Ventilation(RoomEntity, SensorEntity):
@@ -160,20 +171,24 @@ class ExchangeRate(RoomEntity, SensorEntity):
 
     @property
     def native_value(self) -> float:
-        """Air changes per hour with the windows open, at 20 K between room and outdoors."""
-        return round(cluster_rate(self.room.learned, Opening.OPEN) * 60, 2)
+        """Air changes per hour with every window open, at 20 K between room and outdoors."""
+        return self._per_hour(Opening.OPEN)
+
+    def _per_hour(self, opening: Opening) -> float:
+        return round(cluster_rate(self.room.learned, opening, self.room.windows) * 60, 2)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The rates per opening and how well they are founded."""
+        """The rates by how the windows are open, and how well they are founded."""
         learned = self.room.learned
         return {
-            "open_rate": round(cluster_rate(learned, Opening.OPEN) * 60, 2),
-            "tilted_rate": round(cluster_rate(learned, Opening.TILTED) * 60, 2),
-            "open_sessions": learned.open.sessions,
-            "tilted_sessions": learned.tilted.sessions,
+            "windows": self.room.windows,
+            "open_rate": self._per_hour(Opening.OPEN),
+            "tilted_rate": self._per_hour(Opening.TILTED),
+            "covered_rate": self._per_hour(Opening.COVERED),
+            "sessions": learned.sessions,
             "days": learned.days,
-            "learned": bool(learned.open.sessions or learned.tilted.sessions),
+            "learned": learned.sessions > 0,
             "rebound": None if learned.rebound is None else round(learned.rebound, 2),
             # K per hour and per kelvin between room and outdoors
             "temperature_drop": None if learned.drop is None else round(learned.drop * 60, 3),
@@ -215,6 +230,7 @@ class LastAiring(RoomEntity, SensorEntity):
             "end_excess": None if last.end_excess is None else round(last.end_excess, 1),
             "rate": None if last.rate is None else round(last.rate * 60, 2),
             "opening": str(last.opening),
+            "windows": last.windows,
         }
 
 
@@ -244,3 +260,44 @@ class RoomsToVentilate(HouseEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Those rooms."""
         return {"rooms": self._due()}
+
+
+class OutdoorAbsoluteHumidity(HouseEntity, SensorEntity):
+    """The water in the outdoor air: what every room's air is compared with."""
+
+    _attr_translation_key = "outdoor_absolute_humidity"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.ABSOLUTE_HUMIDITY
+    _attr_native_unit_of_measurement = GRAMS_PER_CUBIC_METER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, entry: VentilationConfigEntry) -> None:
+        """Create the sensor; it follows the outdoor sensors, not the rooms."""
+        super().__init__(entry, [], "outdoor_absolute_humidity")
+        self._sources = [
+            entry.options[CONF_OUTDOOR_TEMPERATURE],
+            entry.options[CONF_OUTDOOR_HUMIDITY],
+        ]
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the outdoor sensors."""
+        self.async_on_remove(
+            async_track_state_change_event(self.hass, self._sources, self._on_outdoor)
+        )
+
+    @callback
+    def _on_outdoor(self, _event: Event[EventStateChangedData]) -> None:
+        self._publish()
+
+    @property
+    def available(self) -> bool:
+        """Available while both outdoor sensors have plausible values."""
+        return self.native_value is not None
+
+    @property
+    def native_value(self) -> float | None:
+        """Grams of water per cubic metre of outdoor air."""
+        temperature, humidity = (read_number(self.hass, source) for source in self._sources)
+        value = outdoor_absolute_humidity(temperature, humidity)
+        return None if value is None else round(value, 1)

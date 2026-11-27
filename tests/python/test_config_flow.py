@@ -31,7 +31,7 @@ from tests.python.conftest import (
     room_id,
     set_air,
 )
-from tests.python.test_lifecycle import stored_room
+from tests.python.test_lifecycle import store_of, stored_room
 
 HOUSE: dict[str, Any] = {
     "outdoor_temperature": OUTDOOR_TEMPERATURE,
@@ -139,7 +139,9 @@ async def test_add_room(hass: HomeAssistant, setup_house: Setup) -> None:
     assert result["description_placeholders"] == {
         "temperature_1": "bedroom humidity",
         "door_1": "kitchen window",
+        "cover_1": "kitchen window",
         "door_2": "front door",
+        "cover_2": "front door",
     }
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"temperature_1": "sensor.bedroom_temperature", "door_2": True}
@@ -187,6 +189,60 @@ async def test_optional_sources_are_stored_when_given(hass: HomeAssistant) -> No
         "position_contact": "sensor.attic_handle",
         "room_temperature": "climate.attic",
     }
+
+
+async def test_covers_and_their_glass_factor_are_stored_and_shown_again(
+    hass: HomeAssistant,
+) -> None:
+    entry = house_entry({})
+    entry.add_to_hass(hass)
+    result = await start_room(
+        hass,
+        entry,
+        {
+            "name": "Bedroom",
+            "humidity_sensors": ["sensor.bedroom_humidity"],
+            "contacts": ["binary_sensor.window_left", "binary_sensor.window_right"],
+            "glass_factor": 0.6,
+            "glass_factor_covered": 0.75,
+        },
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {"temperature_1": "sensor.bedroom_temperature", "cover_2": "cover.shutter_right"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["contacts"] == [
+        {"entity": "binary_sensor.window_left", "door": False},
+        {"entity": "binary_sensor.window_right", "door": False, "cover": "cover.shutter_right"},
+    ]
+    assert result["data"]["glass_factor_covered"] == 0.75
+
+    # changing the room shows the cover and the second factor again
+    form = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_ROOM),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": room_id(entry, "Bedroom")},
+    )
+    assert shown_values(form)["glass_factor_covered"] == 0.75
+    details = await hass.config_entries.subentries.async_configure(
+        form["flow_id"],
+        {
+            "name": "Bedroom",
+            "humidity_sensors": ["sensor.bedroom_humidity"],
+            "contacts": ["binary_sensor.window_left", "binary_sensor.window_right"],
+        },
+    )
+    shown = shown_values(details)
+    assert shown["cover_1"] is None
+    assert shown["cover_2"] == "cover.shutter_right"
+    # taking the cover and the factor away again
+    done = await hass.config_entries.subentries.async_configure(
+        details["flow_id"], {"temperature_1": "sensor.bedroom_temperature"}
+    )
+    assert done["type"] is FlowResultType.ABORT  # covers are not contacts: no question
+    data = entry.subentries[room_id(entry, "Bedroom")].data
+    assert all("cover" not in contact for contact in data["contacts"])
+    assert "glass_factor_covered" not in data
 
 
 async def test_the_temperature_sensor_of_the_same_device_is_suggested(
@@ -274,12 +330,7 @@ async def test_changing_a_room_shows_what_it_has_and_keeps_what_it_learned(
 ) -> None:
     entry = house_entry({"Kitchen": {**KITCHEN, "room_temperature": "climate.kitchen"}})
     kitchen = room_id(entry, "Kitchen")
-    hass_storage[DOMAIN] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": DOMAIN,
-        "data": {"rooms": {kitchen: stored_room()}},
-    }
+    hass_storage[DOMAIN] = store_of({kitchen: stored_room()})
     await setup_house(entry)
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_ROOM),
@@ -312,7 +363,10 @@ async def test_changing_a_room_shows_what_it_has_and_keeps_what_it_learned(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.subentries[kitchen].data["glass_factor"] == 0.55
     assert "room_temperature" not in entry.subentries[kitchen].data
-    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["open"]["sessions"] == 3
+    assert (
+        hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["rates"]["1"]["open"]["sessions"]
+        == 3
+    )
 
 
 async def change_contacts(hass: HomeAssistant, entry: MockConfigEntry, *, keep: bool) -> Any:
@@ -338,17 +392,9 @@ async def change_contacts(hass: HomeAssistant, entry: MockConfigEntry, *, keep: 
 
 
 def learned_store(entry: MockConfigEntry) -> dict[str, Any]:
-    return {
-        "version": 1,
-        "minor_version": 1,
-        "key": DOMAIN,
-        "data": {
-            "rooms": {
-                room_id(entry, "Kitchen"): stored_room(),
-                room_id(entry, "Hall"): stored_room(),
-            }
-        },
-    }
+    return store_of(
+        {room_id(entry, "Kitchen"): stored_room(), room_id(entry, "Hall"): stored_room()}
+    )
 
 
 async def test_changed_contacts_ask_whether_to_keep_what_the_room_learned(
@@ -362,7 +408,10 @@ async def test_changed_contacts_ask_whether_to_keep_what_the_room_learned(
     assert result["type"] is FlowResultType.ABORT
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.subentries[kitchen].data["contacts"] == [{"entity": FRONT_DOOR, "door": True}]
-    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["open"]["sessions"] == 3
+    assert (
+        hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["rates"]["1"]["open"]["sessions"]
+        == 3
+    )
 
 
 async def test_changed_contacts_can_make_the_room_start_over(
@@ -379,8 +428,8 @@ async def test_changed_contacts_can_make_the_room_start_over(
     assert result["type"] is FlowResultType.ABORT
     await advance(hass, freezer, 60)
     rooms = hass_storage[DOMAIN]["data"]["rooms"]
-    assert rooms[kitchen]["learned"]["open"]["sessions"] == 0
-    assert rooms[hall]["learned"]["open"]["sessions"] == 3
+    assert rooms[kitchen]["learned"]["rates"] == {}
+    assert rooms[hall]["learned"]["rates"]["1"]["open"]["sessions"] == 3
 
 
 async def test_starting_over_holds_when_a_sensor_reports_before_the_reload(
@@ -402,7 +451,7 @@ async def test_starting_over_holds_when_a_sensor_reports_before_the_reload(
     with patch.object(VentilationStore, "async_drop", drop_then_report):
         await change_contacts(hass, entry, keep=False)
     await advance(hass, freezer, 60)
-    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["open"]["sessions"] == 0
+    assert hass_storage[DOMAIN]["data"]["rooms"][kitchen]["learned"]["rates"] == {}
 
 
 async def test_the_pickers_leave_out_the_integrations_own_entities(
@@ -456,3 +505,15 @@ async def test_a_room_can_start_over_while_the_integration_is_not_loaded(
     assert result["type"] is FlowResultType.ABORT
     assert set(hass_storage[DOMAIN]["data"]["rooms"]) == {hall}
     assert kitchen not in hass_storage[DOMAIN]["data"]["rooms"]
+
+
+async def test_starting_over_leaves_a_store_from_a_newer_version_alone(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    entry = house_entry()
+    entry.add_to_hass(hass)
+    newer = {"version": 2, "minor_version": 1, "key": DOMAIN, "data": {"whatever": True}}
+    hass_storage[DOMAIN] = newer
+    result = await change_contacts(hass, entry, keep=False)
+    assert result["type"] is FlowResultType.ABORT
+    assert hass_storage[DOMAIN] == newer

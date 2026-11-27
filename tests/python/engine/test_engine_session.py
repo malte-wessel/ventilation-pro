@@ -7,7 +7,8 @@ from math import exp
 
 import pytest
 
-from custom_components.ventilation_pro.engine.model import Opening
+from custom_components.ventilation_pro.engine.model import Opening, RoomState
+from custom_components.ventilation_pro.engine.session import interrupt
 from tests.python.engine.support import Room, at
 
 SECOND = 1 / 60
@@ -60,7 +61,7 @@ def test_a_contact_that_flaps_for_a_second_continues_the_session() -> None:
     assert last is not None
     assert last.minutes == 12.5
     assert last.start_excess == pytest.approx(7.0)
-    assert room.state.learned.open.sessions == 1
+    assert room.rates().open.sessions == 1
 
 
 def test_a_window_reopened_after_the_session_ended_is_a_new_airing() -> None:
@@ -73,7 +74,7 @@ def test_a_window_reopened_after_the_session_ended_is_a_new_airing() -> None:
     assert second is not None
     assert second.closed_at == at(14)
     assert second.start_excess == pytest.approx(5.0)
-    assert room.state.learned.open.sessions == 2
+    assert room.rates().open.sessions == 2
 
 
 def test_a_window_reopened_long_after_closing_starts_at_once() -> None:
@@ -125,7 +126,7 @@ def test_a_door_has_to_be_open_five_minutes_to_count() -> None:
     last = room.last()
     assert last is not None
     assert last.closed_at == at(15.5)
-    assert room.state.learned.open.sessions == 1
+    assert room.rates().open.sessions == 1
 
 
 def test_only_new_reports_are_samples() -> None:
@@ -190,3 +191,18 @@ def test_a_long_airing_still_tells_tilted_from_open_while_its_sensors_are_quiet(
     assert room.at(80, excess=7.0, window=True, stale=True).opening is Opening.TILTED
     room.at(81, excess=7.0, window=True)
     assert [sample.at for sample in session.samples] == [at(81)]
+
+
+def test_an_airing_home_assistant_did_not_watch_all_the_time_teaches_nothing() -> None:
+    room = Room()
+    room.at(0, excess=7.0, window=True)
+    for minute in (1.0, 2.0, 3.0, 4.0):
+        room.at(minute, excess=7.0 * exp(-0.06 * minute), window=True)
+    interrupt(room.state)  # it was down from here; the window was closed in the meantime
+    room.at(30, excess=5.5)
+    room.at(33, excess=5.5)
+    last = room.last()
+    assert last is not None
+    assert last.rate is None
+    assert room.state.learned.sessions == 0
+    interrupt(RoomState())  # nothing was open: nothing to mark

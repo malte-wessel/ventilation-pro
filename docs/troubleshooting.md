@@ -42,25 +42,29 @@ the shortest airing.
   `false` and the rate is the starting value of 0.6 per hour. A few airings change that.
 - The target cannot be reached: the outdoor air is too humid for 55 % indoors. `target` is empty
   then.
-- The window is tilted. A tilted window exchanges air about six times slower; `opening` shows
-  what the room takes it for.
+- The window is tilted, or a shutter is down in front of it. Both exchange air several times
+  slower; `opening` shows what the room takes it for.
+- Not every window is open. The minutes shown while a room is due assume all of them.
 
 ## A room learned nothing from its airings
 
 Enable the *last airing* sensor. An airing without a `rate` taught nothing; the usual reasons are
 
 - shorter than 3 or longer than 60 minutes,
-- the room was hardly more humid than the outdoor air,
+- the room was hardly more humid than the outdoor air, or less than 5 K warmer,
 - the sensors reported fewer than three values during the airing,
-- humidity rose during the airing (shower, cooking).
+- humidity rose during the airing (shower, cooking),
+- windows were opened or closed half way through, or a cover moved,
+- Home Assistant restarted during the airing.
 
 See [which airings count](how-it-works.md#which-airings-count-as-evidence).
 
 ## A new room starts with the defaults
 
 Learning from history needs the recorder, the contacts and sensors in its history, and at least
-one airing in the last ten days that counts as evidence. Run `ventilation_pro.relearn_from_history`
-after the room has been aired a few times.
+one airing in the last ten days that counts as evidence. Without that the room simply learns from
+its next airings. `ventilation_pro.relearn_from_history` reads the history again; it replaces what
+a room knows only if the history teaches something.
 
 ## A door triggers airings
 
@@ -75,4 +79,5 @@ logger:
 ```
 
 Every finished airing is logged with its duration, the excess before and after, the rate it
-taught and what the room has learned since.
+taught and what the room has learned since. **Download diagnostics** on the integration gives
+the same per room as a file.

@@ -36,6 +36,12 @@
       },
       "rooms_to_ventilate": {
         "default": "mdi:home-alert"
+      },
+      "humidity": {
+        "default": "mdi:water-percent"
+      },
+      "outdoor_absolute_humidity": {
+        "default": "mdi:water-outline"
       }
     }
   },

@@ -25,10 +25,17 @@ MAX_EVIDENCE = timedelta(minutes=60)
 # The rebound is read from the first fresh sample in this window after closing.
 REBOUND_AFTER = timedelta(minutes=30)
 REBOUND_UNTIL = timedelta(minutes=45)
-# A temperature and humidity pair is fresh when one of the two reported within MAX_AGE. Sensors
-# report a value only when it changes – and so does the recorder – so the older of the two is
-# still what the sensor reads, as long as the other shows it is alive.
+# The room's air is fresh when the sensor pair that decides reported within this time. Sensors
+# report a value only when it changes – and so does the recorder – so one report of the pair is
+# enough: the other value has simply not changed.
 MAX_AGE = timedelta(minutes=10)
+# A sample says how far the windows are open only this long after they opened: sensors lag.
+OPENING_AFTER = timedelta(minutes=2)
+
+# What sensors can plausibly report; anything else is an error value, not a measurement.
+TEMPERATURE_RANGE = (-50.0, 70.0)
+# Humidity sensors overshoot a little at saturation; up to here a value counts as 100 %.
+MAX_HUMIDITY = 110.0
 
 # g/m³ a target has to stay above the outdoor air to count as reachable by airing.
 MIN_TARGET = 0.5
@@ -36,20 +43,36 @@ MIN_TARGET = 0.5
 RH_HIGH = 70.0
 # Kelvin the dew point lies above the pane for the higher condensation stage.
 CONDENSATION_HIGH = 2.0
+# How far a value has to fall back below its threshold before a room stops being humid, at risk
+# of condensation, or worth airing. Without these a value resting on a threshold flips the state
+# with every report.
+RH_BAND = 2.0
+DEW_BAND = 0.5
+EXCESS_BAND = 0.2
+# The same for "mild enough to leave the window open", in kelvin.
+MILD_BAND = 1.0
 
-# Air exchange per minute at 20 K between room and outdoors, until a room has learned its own.
+# Air exchange per minute of one open window at 20 K between room and outdoors, until a room has
+# learned its own.
 SEED_RATE = 0.01
 # How much slower a tilted window exchanges air than an open one, until both are learned.
 TILT_RATIO = 6.0
+# The same for an open window behind a closed cover.
+COVER_RATIO = 4.0
 # Share of the removed moisture that comes back after closing, until a room has learned its own.
 SEED_REBOUND = 0.3
-# The largest share a room can learn; above it an airing would never be enough.
-MAX_REBOUND = 0.8
-# The temperature difference rates are normalised to, and the smallest one that still counts.
+# The largest share a room can learn: people in the room add moisture in the same half hour, and
+# above this an airing could hardly ever be enough.
+MAX_REBOUND = 0.6
+# The temperature difference rates are normalised to, and the smallest one at which a rate can be
+# learned: closer to outdoors the stack effect no longer drives the exchange.
 REFERENCE_DELTA = 20.0
 MIN_DELTA = 5.0
 # g/m³ above the outdoor air from which a decay tells something about the opening.
 MIN_START = 1.5
+# An airing teaches the rate of a number of open windows if that many were open for at least
+# this share of it; closing two windows one after the other does not spoil it.
+STEADY_SHARE = 0.9
 
 
 class State(StrEnum):
@@ -87,10 +110,11 @@ class WaitingFor(StrEnum):
 
 
 class Opening(StrEnum):
-    """How far the windows are open, as far as known."""
+    """How the windows are open, as far as known."""
 
     OPEN = "open"
     TILTED = "tilted"
+    COVERED = "covered"  # open, but every open window sits behind a closed cover
     UNKNOWN = "unknown"
 
 
@@ -114,6 +138,8 @@ class RoomConfig:
 
     house: HouseConfig = field(default_factory=HouseConfig)
     glass_factor: float = 0.7
+    # The factor while every cover of the room is closed: a cover keeps the pane warmer.
+    glass_factor_covered: float | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +164,7 @@ class Contact:
 
     open: bool
     door: bool = False
+    covered: bool = False  # a closed cover sits in front of it
 
 
 @dataclass(frozen=True)
@@ -151,16 +178,23 @@ class Inputs:
     room_temperature: Reading | None = None
     # What a contact that tells tilted from open says; UNKNOWN without one or while it is closed.
     position: Opening = Opening.UNKNOWN
+    # Every cover of the room is closed (and it has some): the panes are warmer.
+    covered: bool = False
+
+    @property
+    def windows(self) -> int:
+        """How many openings an airing with everything wide open uses: the windows, else doors."""
+        return sum(not contact.door for contact in self.contacts) or len(self.contacts) or 1
 
 
 @dataclass(frozen=True)
 class Climate:
     """The room's air against the outdoor air at one moment."""
 
-    at: datetime  # the newest report it is based on
-    temperature: float
-    humidity: float
-    absolute_humidity: float
+    at: datetime  # the newest report of the sensor pair that decides
+    temperature: float  # of the room: its temperature source, else the mean of its sensors
+    humidity: float  # the highest relative humidity of its sensors
+    absolute_humidity: float  # at the wettest spot
     dew_point: float
     outdoor_temperature: float
     outdoor_absolute_humidity: float
@@ -179,7 +213,6 @@ class Sample:
     at: datetime
     excess: float
     temperature: float
-    outdoor: float
     fresh: bool
 
 
@@ -188,15 +221,23 @@ class Session:
     """From the first contact opening until END_DELAY after the last one closed."""
 
     opened_at: datetime
-    start: Sample | None  # the air when the first contact opened
+    start: Climate | None  # the air when the first contact opened
     door_only: bool  # so far only doors were open
     stretch_at: datetime | None  # since when a contact is open; None while all are closed
     open_time: timedelta = timedelta(0)  # open before the current stretch
     closed_at: datetime | None = None
     samples: list[Sample] = field(default_factory=list)
-    position: Opening = Opening.UNKNOWN
-    mixed: bool = False  # the position changed between tilted and open
+    position: Opening = Opening.UNKNOWN  # what a contact that knows tilted from open says
+    mixed: bool = False  # that position changed between tilted and open
     done_at: datetime | None = None  # when the room first said "close"; it stays with that
+    count: int = 1  # how many windows are open right now …
+    covered: bool = False  # … and whether every one of them sits behind a closed cover
+    count_at: datetime | None = None  # since when `seconds` is not yet counted
+    # Open time per number of windows and whether they were covered.
+    seconds: dict[tuple[int, bool], float] = field(default_factory=dict)
+    mild: bool = False  # it is mild outdoors: no countdown (held with MILD_BAND)
+    # Home Assistant was down during the session: when the window closed is not known.
+    interrupted: bool = False
 
     def open_for(self, now: datetime) -> timedelta:
         """How long contacts were open in total, flaps left out."""
@@ -211,13 +252,56 @@ class Session:
         """Whether it was an airing at all, not a pass-through."""
         return self.open_for(now) >= (DOOR_DELAY if self.door_only else PASS_THROUGH)
 
+    @property
+    def _mostly(self) -> tuple[int, bool]:
+        now = (self.count, self.covered)
+        return max(self.seconds, key=lambda key: self.seconds[key], default=now)
+
+    @property
+    def windows(self) -> int:
+        """The number of windows that were open for most of the session."""
+        return self._mostly[0]
+
+    @property
+    def steady(self) -> bool:
+        """Whether the same windows were open, covered or not, nearly all the time."""
+        total = sum(self.seconds.values())
+        return not total or self.seconds[self._mostly] >= STEADY_SHARE * total
+
+    @property
+    def now(self) -> Opening:
+        """How the windows are open right now, as far as contact and covers tell."""
+        return Opening.COVERED if self.covered else self.position
+
+    @property
+    def label(self) -> Opening:
+        """How the windows were open for most of the session, as far as known."""
+        return Opening.COVERED if self._mostly[1] else self.position
+
 
 @dataclass
 class Cluster:
-    """A learned air exchange rate per minute at REFERENCE_DELTA, and how many sessions made it."""
+    """A learned air exchange rate per minute at REFERENCE_DELTA, and how many sessions made it.
 
-    rate: float
+    Without sessions the rate means nothing; `learn.cluster_rate` derives one from what is known.
+    """
+
+    rate: float = 0.0
     sessions: int = 0
+
+
+@dataclass
+class Rates:
+    """The rates of a room with a certain number of windows open, by how they are open."""
+
+    open: Cluster = field(default_factory=Cluster)
+    tilted: Cluster = field(default_factory=Cluster)
+    covered: Cluster = field(default_factory=Cluster)
+
+    @property
+    def sessions(self) -> int:
+        """How many airings these rates are based on."""
+        return self.open.sessions + self.tilted.sessions + self.covered.sessions
 
 
 @dataclass(frozen=True)
@@ -230,20 +314,25 @@ class Airing:
     end_excess: float | None
     rate: float | None  # per minute at REFERENCE_DELTA; None if it taught nothing
     opening: Opening
+    windows: int = 1
 
 
 @dataclass
 class Learned:
     """What a room has learned from its airings."""
 
-    open: Cluster = field(default_factory=lambda: Cluster(SEED_RATE))
-    tilted: Cluster = field(default_factory=lambda: Cluster(SEED_RATE / TILT_RATIO))
+    rates: dict[int, Rates] = field(default_factory=dict)  # by number of open windows
     rebound: float | None = None
     # Kelvin the room cools per minute and per kelvin between room and outdoors.
     drop: float | None = None
     days: int = 0
     last_day: str | None = None
     last: Airing | None = None
+
+    @property
+    def sessions(self) -> int:
+        """How many airings taught the room a rate."""
+        return sum(rates.sessions for rates in self.rates.values())
 
 
 @dataclass(frozen=True)
@@ -263,6 +352,10 @@ class RoomState:
     session: Session | None = None
     rebound: Rebound | None = None
     closed_at: datetime | None = None  # when the last airing that counted ended
+    # Held with the bands above, so a value on a threshold does not flip the state.
+    humid: bool = False
+    condensing: bool = False
+    helps: bool = False
 
 
 @dataclass(frozen=True)

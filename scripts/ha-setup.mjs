@@ -87,16 +87,27 @@ async function login() {
 
 const DOMAIN = "ventilation_pro";
 
-// The rooms of the Dev House: [name, sensors, contacts as [object id, is a door], glass factor,
-// handle that tells tilted from open].
+// The rooms of the Dev House. A contact is [object id, is a door, has a shutter]; `handle` is a
+// sensor that tells tilted from open; `covered` the glass factor while the shutters are closed.
 const ROOMS = [
-  ["Living room", ["living_room_thermostat"], [["terrace_door", true]], 0.7, null],
-  ["Kitchen", ["kitchen_thermostat"], [["kitchen_window", false]], 0.7, null],
-  ["Hallway", ["hallway_thermostat"], [["front_door", true]], 0.7, null],
-  ["Bedroom", ["bedroom_thermostat"], [["bedroom_window_left", false], ["bedroom_window_right", false]], 0.65, null],
-  ["Nursery", ["nursery_thermostat"], [["nursery_window", false]], 0.65, null],
-  ["Bathroom", ["bathroom_thermostat", "bathroom_hygrometer"], [], 0.7, "bathroom_window_handle"],
-  ["Attic office", ["attic_office_thermostat_front", "attic_office_thermostat_back"], [["attic_office_window_front", false], ["attic_office_window_back", false]], 0.55, null],
+  { name: "Living room", sensors: ["living_room_thermostat"], contacts: [["terrace_door", true, true]], glass: 0.7, covered: 0.8 },
+  { name: "Kitchen", sensors: ["kitchen_thermostat"], contacts: [["kitchen_window", false, false]], glass: 0.7 },
+  { name: "Hallway", sensors: ["hallway_thermostat"], contacts: [["front_door", true, false]], glass: 0.7 },
+  {
+    name: "Bedroom",
+    sensors: ["bedroom_thermostat"],
+    contacts: [["bedroom_window_left", false, true], ["bedroom_window_right", false, true]],
+    glass: 0.65,
+    covered: 0.75,
+  },
+  { name: "Nursery", sensors: ["nursery_thermostat"], contacts: [["nursery_window", false, true]], glass: 0.65, covered: 0.75 },
+  { name: "Bathroom", sensors: ["bathroom_thermostat", "bathroom_hygrometer"], contacts: [], glass: 0.7, handle: "bathroom_window_handle" },
+  {
+    name: "Attic office",
+    sensors: ["attic_office_thermostat_front", "attic_office_thermostat_back"],
+    contacts: [["attic_office_window_front", false, false], ["attic_office_window_back", false, false]],
+    glass: 0.55,
+  },
 ];
 
 async function ensureConfigEntry(token) {
@@ -138,7 +149,8 @@ async function ensureRooms(token, c, entryId) {
     (await c.send({ type: "config_entries/subentries/list", entry_id: entryId })).map((s) => s.title),
   );
   let added = 0;
-  for (const [name, sensors, contacts, glassFactor, handle] of ROOMS) {
+  for (const room of ROOMS) {
+    const { name, sensors, contacts } = room;
     if (existing.has(name)) continue;
     const flow = await call("/api/config/config_entries/subentries/flow", {
       method: "POST",
@@ -149,9 +161,10 @@ async function ensureRooms(token, c, entryId) {
       name,
       humidity_sensors: sensors.map((s) => `sensor.${s}_humidity`),
       contacts: contacts.map(([id]) => `binary_sensor.${id}`),
-      glass_factor: glassFactor,
+      glass_factor: room.glass,
     };
-    if (handle) first.position_contact = `sensor.${handle}`;
+    if (room.handle) first.position_contact = `sensor.${room.handle}`;
+    if (room.covered) first.glass_factor_covered = room.covered;
     const details = await call(`/api/config/config_entries/subentries/flow/${flow.flow_id}`, {
       method: "POST",
       token,
@@ -161,7 +174,10 @@ async function ensureRooms(token, c, entryId) {
       throw new Error(`room ${name}: ${JSON.stringify(details).slice(0, 200)}`);
     const second = {};
     sensors.forEach((s, i) => (second[`temperature_${i + 1}`] = `sensor.${s}_temperature`));
-    contacts.forEach(([, door], i) => (second[`door_${i + 1}`] = door));
+    contacts.forEach(([id, door, shutter], i) => {
+      second[`door_${i + 1}`] = door;
+      if (shutter) second[`cover_${i + 1}`] = `cover.${id}_shutter`;
+    });
     const done = await call(`/api/config/config_entries/subentries/flow/${flow.flow_id}`, {
       method: "POST",
       token,
@@ -229,17 +245,18 @@ function dashboardConfig() {
       { type: "heading", heading: "House", icon: "mdi:home-thermometer" },
       { type: "tile", entity: "sensor.outdoor_temperature", name: "Outdoor" },
       { type: "tile", entity: "sensor.outdoor_humidity", name: "Outdoor" },
-      { type: "tile", entity: "sensor.ventilation_rooms_to_ventilate", grid_options: { columns: 12 } },
+      { type: "tile", entity: "sensor.ventilation_outdoor_absolute_humidity", name: "Outdoor" },
+      { type: "tile", entity: "sensor.ventilation_rooms_to_ventilate" },
       {
         type: "markdown",
         content:
           "Tap a window or door to open or close it. Developer tools → Actions has " +
-          "`dev_house.set_window` (also *tilted*), `dev_house.set_outdoor`, " +
+          "`dev_house.set_window` (also *tilted*), `dev_house.set_cover`, `dev_house.set_outdoor`, " +
           "`dev_house.add_moisture` (a shower) and `dev_house.drop_sensor`.",
       },
     ],
   };
-  const rooms = ROOMS.map(([name, sensors, contacts, , handle]) => ({
+  const rooms = ROOMS.map(({ name, sensors, contacts, handle }) => ({
     type: "grid",
     cards: [
       { type: "heading", heading: name },
@@ -250,9 +267,14 @@ function dashboardConfig() {
         grid_options: { columns: 12 },
         state_content: ["state", "remaining_minutes", "minutes", "waiting_for", "opening"],
       },
-      { type: "tile", entity: `binary_sensor.${slug(name)}_ventilation_condensation_risk`, name: "Condensation risk" },
+      { type: "tile", entity: `sensor.${slug(name)}_ventilation_humidity`, name: "Humidity" },
+      { type: "tile", entity: `sensor.${slug(name)}_ventilation_moisture_excess`, name: "Excess" },
       { type: "tile", entity: `sensor.${slug(name)}_ventilation_dew_point`, name: "Dew point" },
-      ...contacts.map(([id]) => contactTile(id)),
+      { type: "tile", entity: `binary_sensor.${slug(name)}_ventilation_condensation_risk`, name: "Condensation risk" },
+      ...contacts.flatMap(([id, , shutter]) => [
+        contactTile(id),
+        ...(shutter ? [{ type: "tile", entity: `cover.${id}_shutter`, features: [{ type: "cover-open-close" }] }] : []),
+      ]),
       ...(handle ? [{ type: "tile", entity: `sensor.${handle}` }, contactTile(handle.replace("_handle", ""))] : []),
       ...sensors.flatMap((s) => [
         { type: "tile", entity: `sensor.${s}_temperature` },

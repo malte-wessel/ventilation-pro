@@ -13,14 +13,20 @@ from custom_components.ventilation_pro.engine.model import (
     Reading,
     RoomConfig,
 )
-from custom_components.ventilation_pro.engine.replay import Event, Layout, collect, replay
+from custom_components.ventilation_pro.engine.replay import (
+    Event,
+    Layout,
+    Source,
+    collect,
+    replay,
+)
 from tests.python.engine.support import at, humidity_for
 
 LAYOUT = Layout(
     pairs=(("t", "h"),),
     outdoor_temperature="out_t",
     outdoor_humidity="out_h",
-    contacts=(("window", False), ("door", True)),
+    contacts=(Source("window"), Source("door", door=True)),
 )
 RATE = log(7.0 / 5.2) / 5
 
@@ -45,8 +51,8 @@ def airing(start: float, minutes: int, rate: float, contact: str = "window") -> 
 
 def test_a_recorded_airing_teaches_the_rate() -> None:
     learned = replay(RoomConfig(), LAYOUT, airing(0, 5, RATE), at(60))
-    assert learned.open.sessions == 1
-    assert learned.open.rate == pytest.approx(RATE * sqrt(20 / 21), rel=0.01)
+    assert learned.rates[1].open.sessions == 1
+    assert learned.rates[1].open.rate == pytest.approx(RATE * sqrt(20 / 21), rel=0.01)
     assert learned.last is not None
     assert learned.last.closed_at == at(5)
 
@@ -54,7 +60,7 @@ def test_a_recorded_airing_teaches_the_rate() -> None:
 def test_events_are_replayed_in_the_order_they_happened() -> None:
     events = airing(0, 5, RATE) + airing(200, 5, RATE)
     learned = replay(RoomConfig(), LAYOUT, reversed(events), at(300))
-    assert learned.open.sessions == 2
+    assert learned.rates[1].open.sessions == 2
 
 
 def test_an_airing_at_the_very_end_of_the_history_still_counts() -> None:
@@ -73,7 +79,7 @@ def test_a_sensor_that_dropped_out_has_no_value() -> None:
     events = airing(0, 5, RATE)
     events.append(Event(at(-0.5), "h", None))  # gone when the window opens, back right after
     learned = replay(RoomConfig(), LAYOUT, events, at(60))
-    assert learned.open.sessions == 0
+    assert learned.sessions == 0
     assert learned.last is not None
     assert learned.last.start_excess is None
 
@@ -87,8 +93,8 @@ def test_a_recorded_contact_position_labels_the_airing() -> None:
         Event(e.at, e.key, Opening.TILTED) if e.value is Opening.UNKNOWN else e for e in events
     ]
     learned = replay(RoomConfig(), layout, events, at(60))
-    assert learned.tilted.sessions == 1
-    assert learned.open.sessions == 0
+    assert learned.rates[1].tilted.sessions == 1
+    assert learned.rates[1].open.sessions == 0
 
 
 def test_a_layout_lists_its_sources_once() -> None:
@@ -96,7 +102,7 @@ def test_a_layout_lists_its_sources_once() -> None:
         pairs=(("t1", "h1"), ("t1", "h2")),
         outdoor_temperature="out_t",
         outdoor_humidity="out_h",
-        contacts=(("window", False), ("door", True)),
+        contacts=(Source("window"), Source("door", door=True)),
         room_temperature="room_t",
         position="pos",
     )
@@ -111,7 +117,7 @@ def test_inputs_are_collected_by_key() -> None:
         pairs=(("t1", "h1"), ("t2", "h2")),
         outdoor_temperature="out_t",
         outdoor_humidity="out_h",
-        contacts=(("window", False), ("door", True)),
+        contacts=(Source("window"), Source("door", door=True)),
         room_temperature="room_t",
         position="pos",
     )
@@ -136,3 +142,28 @@ def test_inputs_are_collected_by_key() -> None:
     assert plain.contacts == (Contact(True), Contact(False, door=True))
     assert plain.room_temperature is None
     assert plain.outdoor_temperature is None
+
+
+def test_recorded_covers_label_the_airing_and_warm_the_pane() -> None:
+    layout = Layout(
+        pairs=(("t", "h"),),
+        outdoor_temperature="out_t",
+        outdoor_humidity="out_h",
+        contacts=(Source("window", cover="shutter"), Source("other", cover="blind")),
+    )
+    assert layout.covers == ("shutter", "blind")
+    assert LAYOUT.covers == ()
+    events = [Event(at(-3), "shutter", True), *airing(0, 20, 0.012)]
+    learned = replay(RoomConfig(), layout, events, at(60))
+    assert learned.rates[1].covered.sessions == 1
+    # the cover went up before the next airing
+    events += [Event(at(100), "shutter", False), *airing(200, 5, RATE)]
+    learned = replay(RoomConfig(), layout, events, at(300))
+    assert learned.rates[1].covered.sessions == 1
+    assert learned.rates[1].open.sessions == 1
+
+    inputs = collect(layout, {}, {"window": Opening.UNKNOWN}, {"shutter"})
+    assert inputs.contacts == (Contact(True, covered=True), Contact(False))
+    assert not inputs.covered  # one cover is still up
+    assert collect(layout, {}, {}, {"shutter", "blind"}).covered
+    assert not collect(LAYOUT, {}, {}, set()).covered  # a room without covers

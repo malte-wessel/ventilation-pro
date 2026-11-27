@@ -7,11 +7,14 @@ from math import exp
 
 from custom_components.ventilation_pro.engine.model import (
     Airing,
+    Cluster,
     Contact,
     Evaluation,
     Inputs,
+    Learned,
     Opening,
     Pair,
+    Rates,
     Reading,
     Rebound,
     RoomConfig,
@@ -34,6 +37,19 @@ def humidity_for(excess: float, temperature: float, outdoor: float, outdoor_rh: 
     return 100 * wanted / absolute_humidity(temperature, 100)
 
 
+def learned(
+    *,
+    open: Cluster | None = None,  # noqa: A002 – the name of the rate
+    tilted: Cluster | None = None,
+    covered: Cluster | None = None,
+    windows: int = 1,
+    **more: object,
+) -> Learned:
+    """What a room learned with `windows` open: its rates by how they were open."""
+    rates = Rates(open or Cluster(), tilted or Cluster(), covered or Cluster())
+    return Learned(rates={windows: rates}, **more)  # type: ignore[arg-type]
+
+
 def air(
     minute: float,
     *,
@@ -44,22 +60,33 @@ def air(
     outdoor_rh: float = 80.0,
     window: bool = False,
     door: bool = False,
+    second: bool | None = None,
+    covered: bool = False,
+    shuttered: bool = False,
     position: Opening = Opening.UNKNOWN,
     stale: bool = False,
     room_temperature: float | None = None,
 ) -> Inputs:
-    """Inputs of a room with one sensor pair, a window and a door, reported at `minute`."""
+    """Inputs of a room with one sensor pair, a window and a door, reported at `minute`.
+
+    `second` adds a second window (open or not); `covered` puts a closed cover in front of the
+    first window; `shuttered` says every cover of the room is closed.
+    """
     reported = at(minute) - (timedelta(minutes=30) if stale else timedelta(0))
     humidity = humidity_for(excess, temperature, outdoor, outdoor_rh) if rh is None else rh
+    contacts = [Contact(window, covered=covered), Contact(door, door=True)]
+    if second is not None:
+        contacts.append(Contact(second))
     return Inputs(
         pairs=(Pair(Reading(temperature, reported), Reading(humidity, reported)),),
         outdoor_temperature=Reading(outdoor, at(minute)),
         outdoor_humidity=Reading(outdoor_rh, at(minute)),
-        contacts=(Contact(window), Contact(door, door=True)),
+        contacts=tuple(contacts),
         room_temperature=None
         if room_temperature is None
         else Reading(room_temperature, at(minute)),
         position=position,
+        covered=shuttered,
     )
 
 
@@ -80,6 +107,10 @@ class Room:
     def watch(self) -> Rebound | None:
         return self.state.rebound
 
+    def rates(self, windows: int = 1) -> Rates:
+        """What the room learned with that many windows open (nothing: empty rates)."""
+        return self.state.learned.rates.get(windows, Rates())
+
     def at(self, minute: float, **kwargs: object) -> Evaluation:
         result = step(self.config, self.state, air(minute, **kwargs), at(minute))  # type: ignore[arg-type]
         assert result is not None
@@ -99,11 +130,17 @@ class Room:
     ) -> Evaluation:
         """Open the window at `start` for `minutes`; the excess decays by `rate` per minute.
 
-        The room cools by `cooling` K per minute. Afterwards the window is closed and the air
-        stays as it is for `tail` minutes, which ends the session.
+        The room cools by `cooling` K per minute. Afterwards everything is closed and the air
+        stays as it is for `tail` minutes, which ends the session. `second=True` opens the
+        second window too.
         """
         temperature = float(kwargs.pop("temperature", 21.0))  # type: ignore[arg-type]
-        self.at(start, excess=excess, temperature=temperature, **kwargs)
+        closed = dict(kwargs)
+        if kwargs.get("second") is not None:
+            closed["second"] = False
+        for key in ("covered", "position"):
+            closed.pop(key, None)
+        self.at(start, excess=excess, temperature=temperature, **closed)
         elapsed = 0.0
         while elapsed <= minutes:
             self.at(
@@ -116,9 +153,9 @@ class Room:
             elapsed += every
         end = excess * exp(-rate * minutes)
         cooled = temperature - cooling * minutes
-        result = self.at(start + minutes, excess=end, temperature=cooled, **kwargs)
+        result = self.at(start + minutes, excess=end, temperature=cooled, **closed)
         for step_ in range(1, int(tail / every) + 1):
             result = self.at(
-                start + minutes + step_ * every, excess=end, temperature=cooled, **kwargs
+                start + minutes + step_ * every, excess=end, temperature=cooled, **closed
             )
         return result

@@ -48,7 +48,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D", "ANN", "PLR", "ARG001", "SLF001", "INP001", "PT022", "FBT003", "S311"]
 # The Dev House simulator of the dev HA: never shipped, kept readable rather than strict.
-"test/ha/**" = ["D401", "C901", "S311", "RUF012"]
+"test/ha/**" = ["D401", "C901", "S311", "RUF012", "ARG002"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["custom_components.ventilation_pro"]

@@ -17,12 +17,17 @@ class Probe:
 
 @dataclass(frozen=True)
 class Window:
-    """A window or door with a contact; `handle` adds a sensor that tells tilted from open."""
+    """A window or door with a contact.
+
+    `handle` adds a sensor that tells tilted from open; `cover` a shutter in front of it, as
+    the entity `cover.<object_id>_shutter`.
+    """
 
     object_id: str
     name: str
     door: bool = False
     handle: bool = False
+    cover: bool = False
 
 
 @dataclass(frozen=True)
@@ -47,7 +52,7 @@ ROOMS: tuple[Room, ...] = (
         "Living room",
         "mdi:sofa",
         (Probe("living_room_thermostat", "Thermostat Living room"),),
-        (Window("terrace_door", "Terrace door", door=True),),
+        (Window("terrace_door", "Terrace door", door=True, cover=True),),
         setpoint=21.5,
         rate=2.4,
         source=0.4,
@@ -77,8 +82,8 @@ ROOMS: tuple[Room, ...] = (
         "mdi:bed",
         (Probe("bedroom_thermostat", "Thermostat Bedroom"),),
         (
-            Window("bedroom_window_left", "Bedroom window left"),
-            Window("bedroom_window_right", "Bedroom window right"),
+            Window("bedroom_window_left", "Bedroom window left", cover=True),
+            Window("bedroom_window_right", "Bedroom window right", cover=True),
         ),
         setpoint=19.0,
         rate=1.0,
@@ -89,7 +94,7 @@ ROOMS: tuple[Room, ...] = (
         "Nursery",
         "mdi:human-child",
         (Probe("nursery_thermostat", "Thermostat Nursery"),),
-        (Window("nursery_window", "Nursery window"),),
+        (Window("nursery_window", "Nursery window", cover=True),),
         setpoint=20.0,
         rate=1.5,
         source=0.6,

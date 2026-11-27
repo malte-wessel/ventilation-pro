@@ -21,7 +21,7 @@ from .const import CONF_DOOR_TRAFFIC, CONF_SPEED, DOMAIN, TICK
 from .house import FRONT_DOOR, ROOMS
 from .sim import CLOSED, OPEN, TILTED, Channel, Simulation
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.COVER, Platform.SENSOR]
 
 CONFIG_SCHEMA = vol.Schema(
     {
@@ -158,6 +158,12 @@ def _register_services(hass: HomeAssistant) -> None:
             position = call.data.get("position") or (OPEN if now == CLOSED else CLOSED)
             sim().set_window(object_id, position)
 
+    async def set_cover(call: ServiceCall) -> None:
+        """Move shutters; the cover entities take the usual cover actions as well."""
+        for entity_id in call.data[ATTR_ENTITY_ID]:
+            window = _object_id(entity_id).removesuffix("_shutter")
+            sim().set_cover(window, call.data["position"])
+
     async def set_outdoor(call: ServiceCall) -> None:
         sim().set_outdoor(call.data.get("temperature"), call.data.get("humidity"))
 
@@ -190,6 +196,18 @@ def _register_services(hass: HomeAssistant) -> None:
             entity_ids,
             vol.Schema(
                 {vol.Optional("position"): vol.In([CLOSED, TILTED, OPEN])}, extra=vol.ALLOW_EXTRA
+            ),
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "set_cover",
+        set_cover,
+        vol.All(
+            entity_ids,
+            vol.Schema(
+                {vol.Required("position"): vol.All(int, vol.Range(min=0, max=100))},
+                extra=vol.ALLOW_EXTRA,
             ),
         ),
     )

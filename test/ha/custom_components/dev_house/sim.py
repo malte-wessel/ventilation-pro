@@ -18,6 +18,8 @@ from .house import OUTDOOR_HUMIDITY, OUTDOOR_TEMPERATURE, ROOMS, Probe, Room
 LEAKS = 0.08  # air changes per hour with everything closed
 TILT_FACTOR = 1 / 6  # a tilted window against an open one
 CROSS_FACTOR = 1.5  # two windows open in a room: a draught, more than twice one window
+COVER_FACTOR = 0.25  # an open window behind a closed shutter
+COVER_CLOSED_BELOW = 20  # per cent open up to which a shutter still shields its window
 AIR_TO_RESERVOIR = 0.9  # per hour: how fast the air and the reservoir even out, seen from the air
 RESERVOIR_TO_AIR = 0.09  # the same seen from the reservoir, which holds ten times as much
 COOLING = 0.25  # share of the air exchange that shows as falling temperature (walls stay warm)
@@ -80,6 +82,7 @@ class RoomState:
     windows: dict[str, str]
     contacts: dict[str, Channel]
     handles: dict[str, Channel]
+    covers: dict[str, Channel]  # per window with a shutter: how far it is open, 0 to 100
     probes: dict[str, ProbeState]
 
 
@@ -107,6 +110,7 @@ class Simulation:
                 windows={window.object_id: CLOSED for window in room.windows},
                 contacts={window.object_id: Channel(value=False) for window in room.windows},
                 handles={w.object_id: Channel(value=CLOSED) for w in room.windows if w.handle},
+                covers={w.object_id: Channel(value=100) for w in room.windows if w.cover},
                 probes={},
             )
             for probe in room.probes:
@@ -135,6 +139,10 @@ class Simulation:
         if object_id in room.handles:
             room.handles[object_id].publish(position)
 
+    def set_cover(self, object_id: str, position: int) -> None:
+        """Move the shutter in front of a window: 0 is closed, 100 open."""
+        self.room_of_window(object_id).covers[object_id].publish(position)
+
     def set_outdoor(self, temperature: float | None, humidity: float | None) -> None:
         """Change the weather."""
         if temperature is not None:
@@ -146,9 +154,17 @@ class Simulation:
 
     def exchange(self, room: RoomState) -> float:
         """Air changes per hour through the room's open windows (stack effect: √ΔT)."""
-        positions = list(room.windows.values())
-        openings = positions.count(OPEN) + TILT_FACTOR * positions.count(TILTED)
-        if positions.count(OPEN) >= 2:
+        openings = 0.0
+        wide = 0  # windows wide open with nothing in front
+        for object_id, position in room.windows.items():
+            share = {OPEN: 1.0, TILTED: TILT_FACTOR}.get(position, 0.0)
+            cover = room.covers.get(object_id)
+            if cover is not None and cover.value <= COVER_CLOSED_BELOW:
+                share *= COVER_FACTOR
+            elif position == OPEN:
+                wide += 1
+            openings += share
+        if wide >= 2:
             openings *= CROSS_FACTOR
         delta = max(room.temperature - self.outdoor_temperature, 5.0)
         return room.room.rate * openings * sqrt(delta / 20)

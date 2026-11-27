@@ -1,4 +1,4 @@
-"""Persistence: per room what it learned and the session that is running."""
+"""Persistence: per room what it learned, the session that is running, what was open last."""
 
 from __future__ import annotations
 
@@ -8,13 +8,24 @@ from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
-from .const import SAVE_DELAY_SECONDS, STORAGE_KEY, STORAGE_MINOR_VERSION, STORAGE_VERSION
+from .const import (
+    SAVE_DELAY_SAMPLES_SECONDS,
+    SAVE_DELAY_SECONDS,
+    STORAGE_KEY,
+    STORAGE_MINOR_VERSION,
+    STORAGE_VERSION,
+)
 from .engine.model import (
+    END_DELAY,
+    MAX_EVIDENCE,
     Airing,
+    Climate,
     Cluster,
     Learned,
     Opening,
+    Rates,
     Rebound,
     RoomState,
     Sample,
@@ -31,12 +42,22 @@ class RoomDict(TypedDict):
     session: dict[str, Any] | None
     rebound: dict[str, Any] | None
     closed_at: str | None
+    # On which side of its thresholds the room is (they are held, see the engine's bands).
+    humid: bool
+    condensing: bool
+    helps: bool
+    # What was open and which covers were closed when last known: a contact that becomes
+    # unavailable, or a restart, does not close a window.
+    openings: dict[str, str]
+    closed_covers: list[str]
 
 
 class StoreData(TypedDict):
     """The whole store, rooms by subentry id."""
 
     rooms: dict[str, RoomDict]
+    # When it was written last; tells how long Home Assistant was not running.
+    saved_at: str | None
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -52,7 +73,6 @@ def _sample_to_dict(sample: Sample) -> dict[str, Any]:
         "at": sample.at.isoformat(),
         "excess": sample.excess,
         "temperature": sample.temperature,
-        "outdoor": sample.outdoor,
         "fresh": sample.fresh,
     }
 
@@ -62,16 +82,45 @@ def _sample_from_dict(data: dict[str, Any]) -> Sample:
         at=datetime.fromisoformat(data["at"]),
         excess=data["excess"],
         temperature=data["temperature"],
-        outdoor=data["outdoor"],
         fresh=data["fresh"],
     )
+
+
+def _climate_to_dict(climate: Climate) -> dict[str, Any]:
+    return {
+        "at": climate.at.isoformat(),
+        "temperature": climate.temperature,
+        "humidity": climate.humidity,
+        "absolute_humidity": climate.absolute_humidity,
+        "dew_point": climate.dew_point,
+        "outdoor_temperature": climate.outdoor_temperature,
+        "outdoor_absolute_humidity": climate.outdoor_absolute_humidity,
+        "fresh": climate.fresh,
+    }
+
+
+def _climate_from_dict(data: dict[str, Any]) -> Climate:
+    return Climate(**{**data, "at": datetime.fromisoformat(data["at"])})
+
+
+def _cluster(data: dict[str, Any]) -> Cluster:
+    return Cluster(data["rate"], data["sessions"])
 
 
 def _learned_to_dict(learned: Learned) -> dict[str, Any]:
     last = learned.last
     return {
-        "open": {"rate": learned.open.rate, "sessions": learned.open.sessions},
-        "tilted": {"rate": learned.tilted.rate, "sessions": learned.tilted.sessions},
+        "rates": {
+            str(windows): {
+                name: {"rate": cluster.rate, "sessions": cluster.sessions}
+                for name, cluster in (
+                    ("open", rates.open),
+                    ("tilted", rates.tilted),
+                    ("covered", rates.covered),
+                )
+            }
+            for windows, rates in learned.rates.items()
+        },
         "rebound": learned.rebound,
         "drop": learned.drop,
         "days": learned.days,
@@ -85,19 +134,24 @@ def _learned_to_dict(learned: Learned) -> dict[str, Any]:
             "end_excess": last.end_excess,
             "rate": last.rate,
             "opening": str(last.opening),
+            "windows": last.windows,
         },
     }
 
 
 def _learned_from_dict(data: dict[str, Any]) -> Learned:
-    learned = Learned()
-    for name in ("open", "tilted"):
-        if cluster := data.get(name):
-            setattr(learned, name, Cluster(cluster["rate"], cluster["sessions"]))
-    learned.rebound = data.get("rebound")
-    learned.drop = data.get("drop")
-    learned.days = data.get("days", 0)
-    learned.last_day = data.get("last_day")
+    learned = Learned(
+        rates={
+            int(windows): Rates(
+                _cluster(rates["open"]), _cluster(rates["tilted"]), _cluster(rates["covered"])
+            )
+            for windows, rates in data.get("rates", {}).items()
+        },
+        rebound=data.get("rebound"),
+        drop=data.get("drop"),
+        days=data.get("days", 0),
+        last_day=data.get("last_day"),
+    )
     if last := data.get("last"):
         learned.last = Airing(
             closed_at=datetime.fromisoformat(last["closed_at"]),
@@ -106,31 +160,72 @@ def _learned_from_dict(data: dict[str, Any]) -> Learned:
             end_excess=last["end_excess"],
             rate=last["rate"],
             opening=Opening(last["opening"]),
+            windows=last["windows"],
         )
     return learned
 
 
-def state_to_dict(state: RoomState, *, replayed: bool) -> RoomDict:
-    """Serialize a room's state."""
-    session = state.session
+def _session_to_dict(session: Session) -> dict[str, Any]:
+    # Past the point where an airing can teach anything its samples are not worth a write: a
+    # window left open all day would otherwise rewrite the store with every report.
+    newest = session.samples[-1].at if session.samples else session.opened_at
+    keep = newest - session.opened_at <= MAX_EVIDENCE + END_DELAY
+    return {
+        "opened_at": session.opened_at.isoformat(),
+        "start": _climate_to_dict(session.start) if session.start else None,
+        "door_only": session.door_only,
+        "stretch_at": _iso(session.stretch_at),
+        "open_seconds": session.open_time.total_seconds(),
+        "closed_at": _iso(session.closed_at),
+        "samples": [_sample_to_dict(sample) for sample in session.samples] if keep else [],
+        "position": str(session.position),
+        "mixed": session.mixed,
+        "done_at": _iso(session.done_at),
+        "count": session.count,
+        "covered": session.covered,
+        "count_at": _iso(session.count_at),
+        "seconds": [
+            [count, covered, seconds] for (count, covered), seconds in session.seconds.items()
+        ],
+        "mild": session.mild,
+        "interrupted": session.interrupted,
+    }
+
+
+def _session_from_dict(data: dict[str, Any]) -> Session:
+    return Session(
+        opened_at=datetime.fromisoformat(data["opened_at"]),
+        start=_climate_from_dict(data["start"]) if data["start"] else None,
+        door_only=data["door_only"],
+        stretch_at=_dt(data["stretch_at"]),
+        open_time=timedelta(seconds=data["open_seconds"]),
+        closed_at=_dt(data["closed_at"]),
+        samples=[_sample_from_dict(sample) for sample in data["samples"]],
+        position=Opening(data["position"]),
+        mixed=data["mixed"],
+        done_at=_dt(data["done_at"]),
+        count=data["count"],
+        covered=data["covered"],
+        count_at=_dt(data["count_at"]),
+        seconds={(count, covered): seconds for count, covered, seconds in data["seconds"]},
+        mild=data["mild"],
+        interrupted=data["interrupted"],
+    )
+
+
+def room_to_dict(
+    state: RoomState,
+    *,
+    replayed: bool,
+    openings: dict[str, Opening],
+    closed_covers: set[str],
+) -> RoomDict:
+    """Serialize a room: its engine state and what was open when last known."""
     rebound = state.rebound
     return {
         "replayed": replayed,
         "learned": _learned_to_dict(state.learned),
-        "session": None
-        if session is None
-        else {
-            "opened_at": session.opened_at.isoformat(),
-            "start": _sample_to_dict(session.start) if session.start else None,
-            "door_only": session.door_only,
-            "stretch_at": _iso(session.stretch_at),
-            "open_seconds": session.open_time.total_seconds(),
-            "closed_at": _iso(session.closed_at),
-            "samples": [_sample_to_dict(sample) for sample in session.samples],
-            "position": str(session.position),
-            "mixed": session.mixed,
-            "done_at": _iso(session.done_at),
-        },
+        "session": _session_to_dict(state.session) if state.session else None,
         "rebound": None
         if rebound is None
         else {
@@ -139,35 +234,72 @@ def state_to_dict(state: RoomState, *, replayed: bool) -> RoomDict:
             "end_excess": rebound.end_excess,
         },
         "closed_at": _iso(state.closed_at),
+        "humid": state.humid,
+        "condensing": state.condensing,
+        "helps": state.helps,
+        "openings": {entity_id: str(opening) for entity_id, opening in openings.items()},
+        "closed_covers": sorted(closed_covers),
     }
 
 
 def state_from_dict(data: RoomDict | None) -> RoomState:
-    """Rebuild a room's state; a room without stored state starts fresh."""
+    """Rebuild a room's engine state; a room without stored state starts fresh."""
     if not data:
         return RoomState()
-    state = RoomState(learned=_learned_from_dict(data.get("learned", {})))
-    if session := data.get("session"):
-        state.session = Session(
-            opened_at=datetime.fromisoformat(session["opened_at"]),
-            start=_sample_from_dict(session["start"]) if session["start"] else None,
-            door_only=session["door_only"],
-            stretch_at=_dt(session["stretch_at"]),
-            open_time=timedelta(seconds=session["open_seconds"]),
-            closed_at=_dt(session["closed_at"]),
-            samples=[_sample_from_dict(sample) for sample in session["samples"]],
-            position=Opening(session["position"]),
-            mixed=session["mixed"],
-            done_at=_dt(session["done_at"]),
-        )
-    if rebound := data.get("rebound"):
+    state = RoomState(
+        learned=_learned_from_dict(data["learned"]),
+        closed_at=_dt(data["closed_at"]),
+        humid=data["humid"],
+        condensing=data["condensing"],
+        helps=data["helps"],
+    )
+    if session := data["session"]:
+        state.session = _session_from_dict(session)
+    if rebound := data["rebound"]:
         state.rebound = Rebound(
             closed_at=datetime.fromisoformat(rebound["closed_at"]),
             start_excess=rebound["start_excess"],
             end_excess=rebound["end_excess"],
         )
-    state.closed_at = _dt(data.get("closed_at"))
     return state
+
+
+def structure(room: RoomDict | None) -> dict[str, Any] | None:
+    """Return a stored room without what changes with every report of a running session.
+
+    What is left is worth a prompt write: what the room learned, a session starting or ending.
+    """
+    if room is None:
+        return None
+    session = room["session"]
+    running = {"samples": None, "seconds": None, "count_at": None}
+    return {**room, "session": session and {**session, **running}}
+
+
+def _migrate_room(room: dict[str, Any], minor: int) -> None:
+    """Bring one stored room from store 1.`minor` to the current minor version."""
+    if minor < 2:
+        # 1.2: rates per number of open windows and per cover; thresholds are held; the last
+        # known openings are kept. 1.1 knew one open and one tilted rate, whatever was open.
+        learned = room.setdefault("learned", {})
+        nothing = {"rate": 0.0, "sessions": 0}
+        was = {name: learned.pop(name, nothing) for name in ("open", "tilted")}
+        learned["rates"] = (
+            {"1": {**was, "covered": nothing}}
+            if was["open"]["sessions"] or was["tilted"]["sessions"]
+            else {}
+        )
+        if learned.get("last"):
+            learned["last"]["windows"] = 1
+        # The session's shape changed too much to carry a running airing over.
+        room["session"] = None
+        room.setdefault("rebound", None)
+        room.setdefault("closed_at", None)
+        room.setdefault("replayed", True)
+        for key in ("humid", "condensing", "helps"):
+            room[key] = False
+        room["openings"] = {}
+        room["closed_covers"] = []
 
 
 class _Storage(Store[StoreData]):
@@ -180,11 +312,14 @@ class _Storage(Store[StoreData]):
 
     async def _async_migrate_func(
         self,
-        old_major_version: int,  # noqa: ARG002 – 1.1 is the first shape, nothing to convert yet
-        old_minor_version: int,  # noqa: ARG002
+        old_major_version: int,  # noqa: ARG002 – there is only major version 1 so far
+        old_minor_version: int,
         old_data: dict[str, Any],
     ) -> StoreData:
-        return {"rooms": old_data.get("rooms", {})}
+        rooms = old_data.get("rooms", {})
+        for room in rooms.values():
+            _migrate_room(room, old_minor_version)
+        return {"rooms": rooms, "saved_at": old_data.get("saved_at")}
 
 
 @dataclass
@@ -192,8 +327,12 @@ class VentilationStore:
     """Loads and saves the rooms."""
 
     hass: HomeAssistant
-    data: StoreData = field(default_factory=lambda: StoreData(rooms={}))
+    data: StoreData = field(default_factory=lambda: StoreData(rooms={}, saved_at=None))
+    # How long nothing was written before it was loaded: Home Assistant was not running, or
+    # crashed. None for a store that did not exist.
+    downtime: timedelta | None = None
     _store: Store[StoreData] = field(init=False)
+    _write_at: float | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         """Create the underlying store."""
@@ -206,30 +345,50 @@ class VentilationStore:
         loaded = await self._store.async_load()
         if loaded is not None:
             self.data = loaded
+            saved_at = _dt(loaded.get("saved_at"))
+            self.downtime = dt_util.utcnow() - saved_at if saved_at else timedelta.max
         rooms = self.data["rooms"]
         removed = set(rooms) - room_ids
         for room_id in removed:
             del rooms[room_id]
         if removed:  # a room was removed: its state goes from disk too, not just at the next save
-            await self._store.async_save(self.data)
+            await self._async_save()
 
     def room(self, room_id: str) -> RoomDict | None:
         """Return the stored room; None for a room that is new."""
         return self.data["rooms"].get(room_id)
 
-    def put(self, room_id: str, room: RoomDict) -> None:
-        """Keep a room's state and schedule a write to disk."""
+    def put(self, room_id: str, room: RoomDict, *, urgent: bool) -> None:
+        """Keep a room's state and schedule a write to disk.
+
+        The write is not pushed back by later calls: Home Assistant's delayed save postpones
+        itself with every call, which a room that reports twice a minute would do forever.
+        What a room learned or a session that started is `urgent`; new samples of a running
+        session can wait longer.
+        """
         self.data["rooms"][room_id] = room
-        self._store.async_delay_save(lambda: self.data, SAVE_DELAY_SECONDS)
+        delay = SAVE_DELAY_SECONDS if urgent else SAVE_DELAY_SAMPLES_SECONDS
+        when = self.hass.loop.time() + delay
+        if self._write_at is None or when < self._write_at:
+            self._write_at = when
+            self._store.async_delay_save(self._to_write, delay)
+
+    def _to_write(self) -> StoreData:
+        self._write_at = None
+        self.data["saved_at"] = dt_util.utcnow().isoformat()
+        return self.data
+
+    async def _async_save(self) -> None:
+        await self._store.async_save(self._to_write())
 
     async def async_drop(self, room_id: str) -> None:
-        """Forget a room and write at once (used while the entry is not loaded)."""
+        """Forget a room and write at once."""
         self.data["rooms"].pop(room_id, None)
-        await self._store.async_save(self.data)
+        await self._async_save()
 
     async def async_flush(self) -> None:
         """Write now (on unload, so a reload starts from the latest state)."""
-        await self._store.async_save(self.data)
+        await self._async_save()
 
     async def async_remove(self) -> None:
         """Delete the data from disk (the integration was removed)."""

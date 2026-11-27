@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ventilation_pro.const import DOMAIN
 from tests.python.conftest import Setup, house_entry, room_id, set_air
-from tests.python.test_lifecycle import stored_room
+from tests.python.test_lifecycle import store_of, stored_room
 
 
 async def learned_house(
@@ -20,17 +20,9 @@ async def learned_house(
 ) -> MockConfigEntry:
     """A house whose two rooms have learned a fast rate, both humid."""
     entry = house_entry()
-    hass_storage[DOMAIN] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": DOMAIN,
-        "data": {
-            "rooms": {
-                room_id(entry, "Kitchen"): stored_room(),
-                room_id(entry, "Hall"): stored_room(),
-            }
-        },
-    }
+    hass_storage[DOMAIN] = store_of(
+        {room_id(entry, "Kitchen"): stored_room(), room_id(entry, "Hall"): stored_room()}
+    )
     await setup_house(entry)
     set_air(hass, "kitchen", humidity=63.0)
     set_air(hass, "hall", humidity=63.0)
@@ -99,9 +91,10 @@ async def test_the_actions_need_the_loaded_integration(
         await hass.services.async_call(DOMAIN, "relearn_from_history", {}, blocking=True)
 
 
-async def test_relearning_without_a_recorder_keeps_what_rooms_know(
+async def test_relearning_without_a_recorder_says_so_and_keeps_what_rooms_know(
     hass: HomeAssistant, setup_house: Setup, hass_storage: dict[str, Any]
 ) -> None:
     await learned_house(hass, setup_house, hass_storage)
-    await hass.services.async_call(DOMAIN, "relearn_from_history", {}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "relearn_from_history", {}, blocking=True)
     assert minutes(hass) == (5, 5)

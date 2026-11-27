@@ -11,12 +11,14 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ventilation_pro.const import DOMAIN
 from tests.python.conftest import (
     FRONT_DOOR,
+    HALL,
     HOUSE_OPTIONS,
     KITCHEN,
     KITCHEN_WINDOW,
@@ -273,18 +275,25 @@ async def test_a_quiet_room_keeps_its_state_but_stale_values_do_not_end_an_airin
 async def test_a_thermostat_gives_the_room_temperature(
     hass: HomeAssistant, setup_house: Setup
 ) -> None:
-    hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 24.0})
-    await setup_house(house_entry({"Kitchen": {**KITCHEN, "room_temperature": "climate.kitchen"}}))
-    set_air(hass, "kitchen", temperature=19.0, humidity=63.0)
+    # The pane is estimated from the room's temperature: 26 °C behind the glass keep it above
+    # the dew point of the air at the sensor, 19 °C do not.
+    hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 26.0})
+    room = {**KITCHEN, "glass_factor": 0.5, "room_temperature": "climate.kitchen"}
+    await setup_house(house_entry({"Kitchen": room}))
+    set_outdoor(hass, -6.0, 80.0)
+    set_air(hass, "kitchen", temperature=19.0, humidity=52.0)
     await hass.async_block_till_done()
-    warm = state(hass, ROOM).attributes["target"]
+    assert state(hass, RISK).state == "off"
     hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 19.0})
     await hass.async_block_till_done()
-    assert state(hass, ROOM).attributes["target"] < warm
+    assert state(hass, RISK).state == "on"
     # a thermostat without a temperature falls back to the sensors
+    hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 26.0})
+    await hass.async_block_till_done()
+    assert state(hass, RISK).state == "off"
     hass.states.async_set("climate.kitchen", "off", {})
     await hass.async_block_till_done()
-    assert state(hass, ROOM).state == "due"
+    assert state(hass, RISK).state == "on"
 
 
 async def test_the_wettest_of_several_sensors_decides(
@@ -321,7 +330,7 @@ async def test_a_contact_that_knows_tilted_tells_the_opening(
     await hass.async_block_till_done()
     assert state(hass, ROOM).attributes["opening"] == "open"
     await advance(hass, freezer, 90)
-    hass.states.async_set("sensor.kitchen_handle", "unavailable")  # as good as closed
+    hass.states.async_set("sensor.kitchen_handle", "closed")
     await hass.async_block_till_done()
     assert state(hass, ROOM).state == "idle"  # it just aired
 
@@ -329,7 +338,7 @@ async def test_a_contact_that_knows_tilted_tells_the_opening(
 # --- entities -----------------------------------------------------------------------------------
 
 
-async def test_measurements_are_diagnostic_and_all_but_the_dew_point_start_disabled(
+async def test_measurements_are_diagnostic_and_what_explains_a_recommendation_is_on(
     hass: HomeAssistant, setup_house: Setup
 ) -> None:
     entry = await setup_house()
@@ -343,17 +352,40 @@ async def test_measurements_are_diagnostic_and_all_but_the_dew_point_start_disab
     assert set(mine) == {
         "ventilation",
         "condensation_risk",
-        "dew_point",
-        "glass_temperature",
+        "humidity",
         "absolute_humidity",
         "moisture_excess",
+        "dew_point",
+        "glass_temperature",
         "air_exchange_rate",
         "last_airing",
     }
-    enabled = {key for key, e in mine.items() if e.disabled_by is None}
-    assert enabled == {"ventilation", "condensation_risk", "dew_point"}
+    disabled = {key for key, e in mine.items() if e.disabled_by is not None}
+    assert disabled == {"glass_temperature", "air_exchange_rate", "last_airing"}
     diagnostic = {key for key, e in mine.items() if e.entity_category is not None}
     assert diagnostic == set(mine) - {"ventilation", "condensation_risk"}
+
+
+async def test_the_measurements_show_the_rooms_air(hass: HomeAssistant, setup_house: Setup) -> None:
+    await setup_house()
+    # 21 °C and 45 % inside, 0 °C and 80 % outside
+    assert state(hass, "sensor.kitchen_ventilation_humidity").state == "45.0"
+    assert state(hass, "sensor.kitchen_ventilation_absolute_humidity").state == "8.2"
+    assert float(state(hass, "sensor.kitchen_ventilation_moisture_excess").state) == pytest.approx(
+        4.35, abs=0.1
+    )
+    assert state(hass, DEW_POINT).state == "8.6"
+    outdoor = state(hass, "sensor.ventilation_outdoor_absolute_humidity")
+    assert outdoor.state == "3.9"
+    # the outdoor value follows the outdoor sensors, whatever the rooms do
+    hass.states.async_set("sensor.kitchen_humidity", "unavailable")
+    hass.states.async_set("sensor.hall_humidity", "unavailable")
+    set_outdoor(hass, 10.0, 70.0)
+    await hass.async_block_till_done()
+    assert state(hass, "sensor.ventilation_outdoor_absolute_humidity").state == "6.6"
+    hass.states.async_set("sensor.outdoor_humidity", "unavailable")
+    await hass.async_block_till_done()
+    assert state(hass, "sensor.ventilation_outdoor_absolute_humidity").state == "unavailable"
 
 
 async def test_the_disabled_sensors_work_once_enabled(
@@ -363,8 +395,6 @@ async def test_the_disabled_sensors_work_once_enabled(
     registry = er.async_get(hass)
     disabled = [
         "sensor.kitchen_ventilation_glass_temperature",
-        "sensor.kitchen_ventilation_absolute_humidity",
-        "sensor.kitchen_ventilation_moisture_excess",
         "sensor.kitchen_ventilation_air_exchange_rate",
         "sensor.kitchen_ventilation_last_airing",
     ]
@@ -374,24 +404,24 @@ async def test_the_disabled_sensors_work_once_enabled(
     await hass.async_block_till_done(wait_background_tasks=True)
 
     assert state(hass, disabled[0]).state == "14.7"  # 0 °C outside, 21 °C inside, factor 0.7
-    assert float(state(hass, disabled[1]).state) == pytest.approx(8.2, abs=0.1)
-    assert float(state(hass, disabled[2]).state) == pytest.approx(4.35, abs=0.1)
-    rate = state(hass, disabled[3])
+    rate = state(hass, disabled[1])
     assert rate.state == "0.6"  # the seed: 0.01 per minute
+    assert rate.attributes["windows"] == 1
     assert rate.attributes["open_rate"] == 0.6
     assert rate.attributes["tilted_rate"] == 0.1
+    assert rate.attributes["covered_rate"] == 0.15
     assert rate.attributes["learned"] is False
-    assert rate.attributes["open_sessions"] == 0
+    assert rate.attributes["sessions"] == 0
     assert rate.attributes["rebound"] is None
     assert rate.attributes["temperature_drop"] is None
-    assert state(hass, disabled[4]).state == "unknown"
+    assert state(hass, disabled[2]).state == "unknown"
 
     # what a room learned stays readable while its sensors are gone
     hass.states.async_set("sensor.kitchen_humidity", "unavailable")
     await hass.async_block_till_done()
     assert state(hass, disabled[0]).state == "unavailable"
-    assert state(hass, disabled[3]).state == "0.6"
-    assert state(hass, disabled[4]).state == "unknown"
+    assert state(hass, disabled[1]).state == "0.6"
+    assert state(hass, disabled[2]).state == "unknown"
 
 
 async def test_an_airing_shows_in_the_last_airing_and_the_rate(
@@ -413,7 +443,6 @@ async def test_an_airing_shows_in_the_last_airing_and_the_rate(
         await advance(hass, freezer, 60)
         set_air(hass, "kitchen", temperature=21.0 - 0.3 * minute, excess=7.0 * 0.94**minute)
         await hass.async_block_till_done()
-    closed_at = state(hass, KITCHEN_WINDOW).last_updated
     set_contact(hass, KITCHEN_WINDOW, is_open=False)
     await hass.async_block_till_done()
     await advance(hass, freezer, 150)
@@ -424,14 +453,14 @@ async def test_an_airing_shows_in_the_last_airing_and_the_rate(
     assert last.attributes["start_excess"] == 7.0
     assert last.attributes["end_excess"] == pytest.approx(5.1, abs=0.1)
     assert last.attributes["opening"] == "open"
+    assert last.attributes["windows"] == 1
     assert last.attributes["rate"] == pytest.approx(3.6, abs=0.2)
     rate = state(hass, rate_id)
     assert float(rate.state) == pytest.approx(3.6, abs=0.2)
     assert rate.attributes["learned"] is True
-    assert rate.attributes["open_sessions"] == 1
+    assert rate.attributes["sessions"] == 1
     assert rate.attributes["days"] == 1
     assert rate.attributes["temperature_drop"] == pytest.approx(1.5 / (5 * 21) * 60, abs=0.01)
-    assert closed_at is not None
 
     # half an hour later the moisture that came back is known
     await advance(hass, freezer, 31 * 60)
@@ -440,25 +469,27 @@ async def test_an_airing_shows_in_the_last_airing_and_the_rate(
     assert state(hass, rate_id).attributes["rebound"] == pytest.approx(0.37, abs=0.05)
 
 
-async def test_a_room_in_an_area_is_named_after_it(hass: HomeAssistant, setup_house: Setup) -> None:
+async def test_a_room_named_like_its_area_is_just_ventilation(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
     area = ar.async_get(hass).async_create("Attic office")
     registry = er.async_get(hass)
     sensor = registry.async_get_or_create(
         "sensor", "test", "attic_h", suggested_object_id="kitchen_humidity"
     )
     registry.async_update_entity(sensor.entity_id, area_id=area.id)
-    entry = await setup_house(house_entry({"Roof": KITCHEN}))
+    entry = await setup_house(house_entry({"Attic office": KITCHEN}))
     assert state(hass, "sensor.attic_office_ventilation").state == "idle"
     assert hass.states.get("sensor.attic_office_ventilation_dew_point") is not None
     device = dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, room_id(entry, "Roof")), entry.entry_id
+        (DOMAIN, room_id(entry, "Attic office")), entry.entry_id
     )
     assert device is not None
     assert device.name == "Ventilation"
     assert device.area_id == area.id
 
 
-async def test_a_room_whose_sensor_sits_on_a_device_in_an_area_is_named_after_it(
+async def test_a_room_whose_sensor_sits_on_a_device_in_an_area_is_placed_there(
     hass: HomeAssistant, setup_house: Setup
 ) -> None:
     source = MockConfigEntry(domain="test")
@@ -471,8 +502,23 @@ async def test_a_room_whose_sensor_sits_on_a_device_in_an_area_is_named_after_it
     er.async_get(hass).async_get_or_create(
         "sensor", "test", "nursery_h", suggested_object_id="kitchen_humidity", device_id=device.id
     )
-    await setup_house(house_entry({"Kids": KITCHEN}))
+    await setup_house(house_entry({"Nursery": KITCHEN}))
     assert state(hass, "sensor.nursery_ventilation").state == "idle"
+
+
+async def test_rooms_that_share_an_area_keep_their_names(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    area = ar.async_get(hass).async_create("Ground floor")
+    registry = er.async_get(hass)
+    for key in ("kitchen_humidity", "hall_humidity"):
+        sensor = registry.async_get_or_create("sensor", "test", key, suggested_object_id=key)
+        registry.async_update_entity(sensor.entity_id, area_id=area.id)
+    await setup_house(house_entry({"Kitchen": KITCHEN, "Dining": HALL}))
+    assert state(hass, "sensor.ground_floor_kitchen_ventilation").name == "Kitchen Ventilation"
+    assert state(hass, "sensor.ground_floor_dining_ventilation").name == "Dining Ventilation"
+    dew_point = state(hass, "sensor.ground_floor_dining_ventilation_dew_point")
+    assert dew_point.name == "Dining Ventilation Dew point"
 
 
 async def test_german_names(hass: HomeAssistant, setup_house: Setup) -> None:
@@ -485,3 +531,136 @@ async def test_german_names(hass: HomeAssistant, setup_house: Setup) -> None:
         == "Kitchen Lüften Kondensationsrisiko"
     )
     assert state(hass, "sensor.luften_raume_zu_luften").name == "Lüften Räume zu lüften"
+
+
+# --- units, contacts that drop out, covers ------------------------------------------------------
+
+
+async def test_fahrenheit_sensors_are_converted(hass: HomeAssistant, setup_house: Setup) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await setup_house()
+    fahrenheit = {"device_class": "temperature", "unit_of_measurement": "°F"}
+    hass.states.async_set("sensor.outdoor_temperature", "32", fahrenheit)
+    hass.states.async_set("sensor.kitchen_temperature", "69.8", fahrenheit)  # 21 °C
+    hass.states.async_set("sensor.kitchen_humidity", "63", {"device_class": "humidity"})
+    await hass.async_block_till_done()
+    room = state(hass, ROOM)
+    assert room.state == "due"
+    assert room.attributes["minutes"] == 8  # the limit at 0 °C, not at "32 °C"
+    # 21 °C and 63 % have a dew point of 13.7 °C; Home Assistant shows it in °F
+    dew_point = state(hass, DEW_POINT)
+    assert dew_point.attributes["unit_of_measurement"] == "°F"
+    assert float(dew_point.state) == pytest.approx(56.7, abs=0.2)
+
+
+async def test_a_thermostat_reports_in_the_systems_unit(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 78.8})  # 26 °C
+    room = {**KITCHEN, "glass_factor": 0.5, "room_temperature": "climate.kitchen"}
+    await setup_house(house_entry({"Kitchen": room}))
+    set_outdoor(hass, -6.0, 80.0)
+    set_air(hass, "kitchen", temperature=19.0, humidity=52.0)
+    await hass.async_block_till_done()
+    assert state(hass, RISK).state == "off"
+    hass.states.async_set("climate.kitchen", "heat", {"current_temperature": 66.2})  # 19 °C
+    await hass.async_block_till_done()
+    assert state(hass, RISK).state == "on"
+
+
+async def test_a_contact_that_drops_out_does_not_close_the_window(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup_house()
+    set_air(hass, "kitchen", excess=7.3)
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    await advance(hass, freezer, 4 * 60)
+    assert state(hass, ROOM).attributes["remaining_minutes"] == 4
+    for gone in ("unavailable", "unknown"):
+        hass.states.async_set(KITCHEN_WINDOW, gone)
+        await advance(hass, freezer, 60)
+        assert state(hass, ROOM).state == "airing", gone
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)  # back, and still open
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["remaining_minutes"] == 2  # the same airing
+    set_contact(hass, KITCHEN_WINDOW, is_open=False)
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).state == "idle"
+
+
+async def test_a_contact_that_is_removed_counts_as_closed(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    await setup_house()
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).state == "airing"
+    hass.states.async_remove(KITCHEN_WINDOW)
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).state == "idle"
+
+
+COVERED_KITCHEN: dict[str, Any] = {
+    **KITCHEN,
+    "contacts": [{"entity": KITCHEN_WINDOW, "door": False, "cover": "cover.kitchen_shutter"}],
+    "glass_factor": 0.5,
+    "glass_factor_covered": 0.7,
+}
+
+
+async def test_a_window_behind_a_closed_cover_is_a_covered_airing(
+    hass: HomeAssistant, setup_house: Setup
+) -> None:
+    hass.states.async_set("cover.kitchen_shutter", "closed", {"current_position": 0})
+    await setup_house(house_entry({"Kitchen": COVERED_KITCHEN}))
+    set_contact(hass, KITCHEN_WINDOW, is_open=True)
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "covered"
+    # nearly closed still shields the window; half open does not
+    hass.states.async_set("cover.kitchen_shutter", "open", {"current_position": 15})
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "covered"
+    hass.states.async_set("cover.kitchen_shutter", "open", {"current_position": 50})
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "unknown"
+    # a cover without a position is closed or not; one that drops out stays as it was
+    hass.states.async_set("cover.kitchen_shutter", "closed", {})
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "covered"
+    hass.states.async_set("cover.kitchen_shutter", "unavailable", {})
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "covered"
+    hass.states.async_set("cover.kitchen_shutter", "open", {})
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "unknown"
+    hass.states.async_remove("cover.kitchen_shutter")
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).attributes["opening"] == "unknown"
+
+
+async def test_closed_covers_keep_the_pane_warmer(hass: HomeAssistant, setup_house: Setup) -> None:
+    hass.states.async_set("cover.kitchen_shutter", "open", {"current_position": 100})
+    await setup_house(house_entry({"Kitchen": COVERED_KITCHEN}))
+    set_outdoor(hass, -6.0, 80.0)
+    set_air(hass, "kitchen", humidity=52.0)
+    await hass.async_block_till_done()
+    assert state(hass, RISK).state == "on"
+    hass.states.async_set("cover.kitchen_shutter", "closed", {"current_position": 0})
+    await hass.async_block_till_done()
+    assert state(hass, RISK).state == "off"
+
+
+async def test_an_evaluation_that_changes_nothing_writes_no_state(
+    hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup_house()
+    written = state(hass, ROOM).last_reported
+    await advance(hass, freezer, 20 * 60)  # the room looks again every five minutes
+    set_air(hass, "kitchen", humidity=45.4)  # and with every report
+    await hass.async_block_till_done()
+    assert state(hass, ROOM).last_reported == written
+    assert state(hass, RISK).last_reported == written
+    assert state(hass, COUNT).last_reported == written
+    assert state(hass, DEW_POINT).last_reported > written  # 8.6 → 8.7 °C

@@ -6,6 +6,7 @@ from datetime import datetime
 from math import exp, log, sqrt
 
 from .model import (
+    COVER_RATIO,
     MAX_EVIDENCE,
     MAX_REBOUND,
     MIN_DELTA,
@@ -13,12 +14,14 @@ from .model import (
     REBOUND_AFTER,
     REBOUND_UNTIL,
     REFERENCE_DELTA,
+    SEED_RATE,
     TILT_RATIO,
     Airing,
     Climate,
     Cluster,
     Learned,
     Opening,
+    Rates,
     Rebound,
     RoomState,
     Sample,
@@ -55,20 +58,40 @@ def rate_at(reference: float, delta: float) -> float:
     return reference * sqrt(max(delta, MIN_DELTA) / REFERENCE_DELTA)
 
 
-def cluster_rate(learned: Learned, opening: Opening) -> float:
-    """Return the room's normalised rate for an opening; an unlearned one follows the other."""
+def _mode_rate(rates: Rates, opening: Opening) -> float:
+    """Return the rate of one way of opening; an unlearned one follows a learned one."""
+    if rates.open.sessions:
+        wide = rates.open.rate
+    elif rates.tilted.sessions:
+        wide = rates.tilted.rate * TILT_RATIO
+    else:
+        wide = rates.covered.rate * COVER_RATIO
     if opening is Opening.TILTED:
-        if learned.tilted.sessions or not learned.open.sessions:
-            return learned.tilted.rate
-        return learned.open.rate / TILT_RATIO
-    if learned.open.sessions or not learned.tilted.sessions:
-        return learned.open.rate
-    return learned.tilted.rate * TILT_RATIO
+        return rates.tilted.rate if rates.tilted.sessions else wide / TILT_RATIO
+    if opening is Opening.COVERED:
+        return rates.covered.rate if rates.covered.sessions else wide / COVER_RATIO
+    return wide
 
 
-def classify(learned: Learned, reference: float) -> Opening:
+def cluster_rate(learned: Learned, opening: Opening, windows: int = 1) -> float:
+    """Return the room's normalised rate for a way of opening and a number of open windows.
+
+    What the room has not learned follows what it has: another way of opening by its usual
+    ratio, another number of windows in proportion – twice the windows, twice the air.
+    """
+    known = [count for count, rates in learned.rates.items() if rates.sessions]
+    if not known:
+        seed = Rates(open=Cluster(SEED_RATE, 1))
+        return _mode_rate(seed, opening) * windows
+    nearest = min(known, key=lambda count: (abs(count - windows), count))
+    return _mode_rate(learned.rates[nearest], opening) * windows / nearest
+
+
+def classify(learned: Learned, reference: float, windows: int = 1) -> Opening:
     """Tell tilted from open by the nearer of the room's two rates (on a log scale)."""
-    middle = cluster_rate(learned, Opening.OPEN) * cluster_rate(learned, Opening.TILTED)
+    middle = cluster_rate(learned, Opening.OPEN, windows) * cluster_rate(
+        learned, Opening.TILTED, windows
+    )
     return Opening.OPEN if reference * reference >= middle else Opening.TILTED
 
 
@@ -76,7 +99,7 @@ def _minutes(session: Session, at: datetime) -> float:
     return (at - session.opened_at).total_seconds() / 60
 
 
-def _fit(session: Session, start: Sample, fresh: list[Sample], closed_at: datetime) -> float:
+def _fit(session: Session, start: Climate, fresh: list[Sample], closed_at: datetime) -> float:
     """Return the decay per minute of the excess while the session was open."""
     minutes = _minutes(session, closed_at)
     during = [sample for sample in fresh if sample.at <= closed_at]
@@ -94,12 +117,14 @@ def _fit(session: Session, start: Sample, fresh: list[Sample], closed_at: dateti
     return log(start.excess / lowest) / minutes
 
 
-def _is_evidence(session: Session, start: Sample, fresh: list[Sample], minutes: float) -> bool:
+def _is_evidence(session: Session, start: Climate, fresh: list[Sample], minutes: float) -> bool:
     """Whether a session says something about the room's air exchange."""
     if (
         session.mixed
-        or not start.fresh
+        or session.interrupted
+        or not session.steady
         or start.excess < MIN_START
+        or start.temperature - start.outdoor_temperature < MIN_DELTA
         or not MIN_MINUTES <= minutes <= MAX_MINUTES
         or len(fresh) < MIN_SAMPLES
     ):
@@ -117,22 +142,24 @@ def _average(old: float, new: float) -> float:
     return old + ALPHA * (new - old)
 
 
-def _assign(learned: Learned, rate: float, position: Opening) -> Opening:
+def _assign(learned: Learned, rate: float, position: Opening, windows: int) -> Opening:
     """Add a rate to the cluster it belongs to; return which one that is."""
+    rates = learned.rates.get(windows) or Rates()
     if position is Opening.UNKNOWN:
-        known, slow = learned.open, learned.tilted
+        known, slow = rates.open, rates.tilted
         if known.sessions and not slow.sessions and rate > known.rate * _SPLIT:
             # What passed for open so far was the tilted window.
-            learned.tilted, learned.open = known, Cluster(rate, 1)
+            rates.tilted, rates.open = known, Cluster(rate, 1)
             return Opening.OPEN
         if slow.sessions and not known.sessions and rate < slow.rate / _SPLIT:
-            learned.open, learned.tilted = slow, Cluster(rate, 1)
+            rates.open, rates.tilted = slow, Cluster(rate, 1)
             return Opening.TILTED
-        position = classify(learned, rate)
-    cluster = learned.tilted if position is Opening.TILTED else learned.open
+        position = classify(learned, rate, windows)
+    cluster: Cluster = getattr(rates, position.value)
     # Rates differ by factors, so they average on a log scale; the first one replaces the seed.
     cluster.rate = exp(_average(log(cluster.rate), log(rate))) if cluster.sessions else rate
     cluster.sessions += 1
+    learned.rates[windows] = rates
     return position
 
 
@@ -144,15 +171,14 @@ def conclude(state: RoomState, session: Session, closed_at: datetime) -> None:
     fresh = [sample for sample in session.samples if sample.fresh]
     lowest = min((sample.excess for sample in fresh), default=None)
     rate = None
-    opening = session.position
+    opening = session.label
     if start is not None and _is_evidence(session, start, fresh, minutes):
-        delta = start.temperature - start.outdoor
+        delta = start.temperature - start.outdoor_temperature
         rate = reference_rate(_fit(session, start, fresh, closed_at), delta)
-        opening = _assign(learned, rate, session.position)
-        if delta >= MIN_DELTA:
-            cooled = max(start.temperature - min(sample.temperature for sample in fresh), 0.0)
-            drop = cooled / (minutes * delta)
-            learned.drop = drop if learned.drop is None else _average(learned.drop, drop)
+        opening = _assign(learned, rate, session.label, session.windows)
+        cooled = max(start.temperature - min(sample.temperature for sample in fresh), 0.0)
+        drop = cooled / (minutes * delta)
+        learned.drop = drop if learned.drop is None else _average(learned.drop, drop)
         day = closed_at.date().isoformat()
         if day != learned.last_day:
             learned.days += 1
@@ -165,6 +191,7 @@ def conclude(state: RoomState, session: Session, closed_at: datetime) -> None:
         end_excess=lowest,
         rate=rate,
         opening=opening,
+        windows=session.windows,
     )
 
 

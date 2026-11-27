@@ -29,6 +29,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Settings → Devices & services → Ventilation Pro → ⋮ → Download diagnostics. It holds entity ids and room names; remove what you do not want to post.
+      render: json
+  - type: textarea
     id: logs
     attributes:
       label: Logs

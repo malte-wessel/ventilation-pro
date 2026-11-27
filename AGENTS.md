@@ -13,7 +13,7 @@ Entities only: no cards, no notifications, no actuators. Python only. Read this 
 | `custom_components/ventilation_pro/engine/` | **The ventilation logic as pure Python**: moist-air physics, the room's state machine, sessions, learning, history replay. No `homeassistant` imports. |
 | `custom_components/ventilation_pro/strings.json` | Backend strings (config flow, entities, services); `translations/{en,de}.json` are the shipped copies. |
 | `tests/python/` | pytest with `pytest-homeassistant-custom-component`: a real HA core, no browser. `tests/python/engine/` tests the engine without HA. |
-| `tests/fixtures/` | Storage fixtures (synthetic) for the store migration tests. |
+| `tests/fixtures/` | Storage fixtures (synthetic) for the store migration tests: one per stored shape. |
 | `scripts/check.sh` | Definition of done: ruff, format check, mypy, pytest, engine branch coverage. `--fix` formats first. |
 | `test/ha/custom_components/dev_house/` | The Dev House: a fictional house with simulated rooms, battery sensors, windows, a door and an outdoor station, mounted only into the dev HA. |
 | `test/ha/`, `scripts/ha.sh`, `scripts/ha-setup.mjs` | A real Home Assistant (official image, `HA_VERSION` in `test/ha/.env`) with the integration mounted. `scripts/ha.sh reset` wipes its config volume. |
@@ -63,8 +63,11 @@ Then add a line to `CHANGELOG.md` under the next version and update the docs tha
   diagnostics or history. Fixtures are synthetic; the dev HA uses the fictional Dev House.
 - English for docs, comments, names, keys and states, and commit messages. Commit messages:
   imperative subject, body explains why.
-- Temperatures are °C, humidity is % RH, absolute humidity and excess are g/m³, rates are per
-  minute at 20 K inside the engine and per hour on the entity.
+- Inside the engine temperatures are °C, humidity is % RH, absolute humidity and excess are g/m³
+  and rates are per minute at 20 K. The Home Assistant side converts: °F and K on the way in
+  (`values.number_of`), per hour on the entities.
+- A state that depends on a threshold is held with a band (`engine/model.py`), so a value resting
+  on the threshold does not flip it. A new threshold gets one too.
 - Times are aware datetimes in UTC inside the engine and the store (ISO strings in storage).
 - Entity unique ids are `<subentry_id>_<key>`; one device per room with identifier
   `(DOMAIN, subentry_id)`.

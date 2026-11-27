@@ -55,6 +55,20 @@
           "description": "How long they stay away."
         }
       }
+    },
+    "set_cover": {
+      "name": "Set cover",
+      "description": "Moves the shutters in front of windows; 0 is closed, 100 open.",
+      "fields": {
+        "entity_id": {
+          "name": "Covers",
+          "description": "Shutters."
+        },
+        "position": {
+          "name": "Position",
+          "description": "How far open, in per cent."
+        }
+      }
     }
   }
 }

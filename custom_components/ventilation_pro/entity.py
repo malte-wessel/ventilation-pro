@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
@@ -12,19 +14,41 @@ from .const import DOMAIN
 from .controller import RoomController
 
 
-class RoomEntity(Entity):
-    """An entity of a room."""
+class PublishedEntity(Entity):
+    """An entity that writes its state only when what it shows has changed.
+
+    Rooms evaluate with every report of any of their sensors; most evaluations change nothing
+    an entity shows, and every write is work for the state machine and the recorder.
+    """
 
     _attr_has_entity_name = True
     _attr_should_poll = False
+    _written: Any = None
+
+    def _shown(self) -> Any:
+        return (
+            self.available,
+            getattr(self, "native_value", None),
+            getattr(self, "is_on", None),
+            self.extra_state_attributes,
+        )
+
+    @callback
+    def _publish(self) -> None:
+        shown = self._shown()
+        if shown != self._written:
+            self._written = shown
+            self.async_write_ha_state()
+
+
+class RoomEntity(PublishedEntity):
+    """An entity of a room."""
 
     def __init__(self, room: RoomController, key: str) -> None:
         """Attach the entity to the room's device."""
         self.room = room
         self._attr_unique_id = f"{room.room_id}_{key}"
         area = room.area_name
-        # In an area the device is just "Ventilation": HA puts the area in front of entity ids
-        # (kitchen_ventilation_dew_point). Without an area it carries the room's name in front.
         device = DeviceInfo(
             identifiers={(DOMAIN, room.room_id)},
             manufacturer="Ventilation Pro",
@@ -33,8 +57,12 @@ class RoomEntity(Entity):
         )
         if area:
             device["suggested_area"] = area
+        if area and area.casefold() == room.name.casefold():
+            # A room named like its area is just "Ventilation": HA puts the area in front of
+            # entity ids (kitchen_ventilation_dew_point).
             device["translation_key"] = "room"
         else:
+            # Any other name is part of the device's: two rooms may share an area.
             device["translation_key"] = "named_room"
             device["translation_placeholders"] = {"room": room.name}
         self._attr_device_info = device
@@ -46,14 +74,11 @@ class RoomEntity(Entity):
 
     async def async_added_to_hass(self) -> None:
         """Follow the room's evaluations."""
-        self.async_on_remove(self.room.add_listener(self.async_write_ha_state))
+        self.async_on_remove(self.room.add_listener(self._publish))
 
 
-class HouseEntity(Entity):
+class HouseEntity(PublishedEntity):
     """An entity of the house device, updated after every evaluation of any room."""
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
 
     def __init__(self, entry: ConfigEntry, rooms: Iterable[RoomController], key: str) -> None:
         """Attach the entity to the house device."""
@@ -70,4 +95,4 @@ class HouseEntity(Entity):
     async def async_added_to_hass(self) -> None:
         """Follow every room's evaluations."""
         for room in self.rooms:
-            self.async_on_remove(room.add_listener(self.async_write_ha_state))
+            self.async_on_remove(room.add_listener(self._publish))

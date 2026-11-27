@@ -36,10 +36,16 @@ class SourceWatch:
     """
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, rooms: Iterable[RoomController]
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        rooms: Iterable[RoomController],
+        *,
+        at_once: bool,
     ) -> None:
-        """Start with nothing reported."""
+        """Start with nothing reported; `at_once` skips the wait for other integrations."""
         self.hass = hass
+        self._at_once = at_once
         self._outdoor = (
             entry.options[CONF_OUTDOOR_TEMPERATURE],
             entry.options[CONF_OUTDOOR_HUMIDITY],
@@ -51,7 +57,10 @@ class SourceWatch:
     @callback
     def async_start(self) -> None:
         """Look once other integrations had time to load, then after every evaluation."""
-        self._unsubs.append(async_call_later(self.hass, START_GRACE, self._on_grace_over))
+        if self._at_once:
+            self._watch()
+        else:
+            self._unsubs.append(async_call_later(self.hass, START_GRACE, self._on_grace_over))
 
     @callback
     def async_stop(self) -> None:
@@ -65,6 +74,9 @@ class SourceWatch:
 
     @callback
     def _on_grace_over(self, _now: datetime) -> None:
+        self._watch()
+
+    def _watch(self) -> None:
         # A removed or renamed entity loses its state, which makes its room evaluate.
         self._unsubs.extend(room.add_listener(self._check) for room in self._rooms)
         self._check()

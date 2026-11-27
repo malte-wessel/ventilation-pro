@@ -119,7 +119,8 @@
             "contacts": "Fenster und Türen",
             "position_contact": "Kontakt, der „gekippt“ kennt",
             "room_temperature": "Raumtemperatur",
-            "glass_factor": "Glas-Faktor"
+            "glass_factor": "Glas-Faktor",
+            "glass_factor_covered": "Glas-Faktor bei geschlossenen Rollläden"
           },
           "data_description": {
             "name": "Leer: der Bereich des ersten Feuchtesensors.",
@@ -127,7 +128,8 @@
             "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
             "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
             "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
-            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben."
+            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben.",
+            "glass_factor_covered": "Optional. Ein geschlossener Rollladen hält die Scheibe wärmer. Gilt, solange alle im nächsten Schritt gewählten Rollläden geschlossen sind; leer lassen, um Rollläden für die Scheibe zu ignorieren."
           }
         },
         "reconfigure": {
@@ -138,7 +140,8 @@
             "contacts": "Fenster und Türen",
             "position_contact": "Kontakt, der „gekippt“ kennt",
             "room_temperature": "Raumtemperatur",
-            "glass_factor": "Glas-Faktor"
+            "glass_factor": "Glas-Faktor",
+            "glass_factor_covered": "Glas-Faktor bei geschlossenen Rollläden"
           },
           "data_description": {
             "name": "Leer: der Bereich des ersten Feuchtesensors.",
@@ -146,12 +149,13 @@
             "contacts": "Kontaktsensoren von allem, was den Raum lüftet. Ohne Kontakte sagt der Raum nur, wann Lüften fällig ist.",
             "position_contact": "Optional: ein Sensor mit den Zuständen closed, tilted und open (z. B. ein Fenstergriff). Sonst werden gekippt und offen daran unterschieden, wie schnell die Luft trocknet.",
             "room_temperature": "Optional: ein Thermostat oder Temperatursensor, der für den Raum steht. Leer: der Mittelwert der Sensoren oben.",
-            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben."
+            "glass_factor": "Wie warm die kälteste Scheibe zwischen Außen- (0) und Raumtemperatur (1) ist: 0,7 für übliche Doppelverglasung, niedriger für Dachfenster und alte Scheiben. Senken, wenn eine Scheibe ohne Warnung beschlägt; erhöhen, wenn der Raum warnt und die Scheiben trocken bleiben.",
+            "glass_factor_covered": "Optional. Ein geschlossener Rollladen hält die Scheibe wärmer. Gilt, solange alle im nächsten Schritt gewählten Rollläden geschlossen sind; leer lassen, um Rollläden für die Scheibe zu ignorieren."
           }
         },
         "details": {
           "title": "Sensoren und Kontakte",
-          "description": "Zu jedem Feuchtesensor der Temperatursensor an derselben Stelle – meist dasselbe Gerät. Kontakte von Türen markieren, durch die man geht: Eine Tür zählt erst nach fünf Minuten als Lüften.",
+          "description": "Zu jedem Feuchtesensor der Temperatursensor an derselben Stelle – meist dasselbe Gerät. Kontakte von Türen markieren, durch die man geht: Eine Tür zählt erst nach fünf Minuten als Lüften. Hat ein Fenster einen Rollladen oder ein Rollo, diesen wählen: Ein offenes Fenster hinter geschlossenem Rollladen lüftet viel langsamer, und der Raum lernt das als eigene Rate.",
           "data": {
             "temperature_1": "Temperatur bei {temperature_1}",
             "temperature_2": "Temperatur bei {temperature_2}",
@@ -166,7 +170,15 @@
             "door_5": "{door_5} ist eine Tür",
             "door_6": "{door_6} ist eine Tür",
             "door_7": "{door_7} ist eine Tür",
-            "door_8": "{door_8} ist eine Tür"
+            "door_8": "{door_8} ist eine Tür",
+            "cover_1": "Rollladen vor {cover_1}",
+            "cover_2": "Rollladen vor {cover_2}",
+            "cover_3": "Rollladen vor {cover_3}",
+            "cover_4": "Rollladen vor {cover_4}",
+            "cover_5": "Rollladen vor {cover_5}",
+            "cover_6": "Rollladen vor {cover_6}",
+            "cover_7": "Rollladen vor {cover_7}",
+            "cover_8": "Rollladen vor {cover_8}"
           }
         },
         "learning": {
@@ -244,10 +256,17 @@
             "state": {
               "open": "Offen",
               "tilted": "Gekippt",
+              "covered": "Hinter geschlossenem Rollladen",
               "unknown": "Unbekannt"
             }
           }
         }
+      },
+      "humidity": {
+        "name": "Luftfeuchtigkeit"
+      },
+      "outdoor_absolute_humidity": {
+        "name": "Absolute Feuchte außen"
       },
       "dew_point": {
         "name": "Taupunkt"
@@ -264,17 +283,20 @@
       "air_exchange_rate": {
         "name": "Luftwechselrate",
         "state_attributes": {
+          "windows": {
+            "name": "Fenster"
+          },
           "open_rate": {
             "name": "Offen"
           },
           "tilted_rate": {
             "name": "Gekippt"
           },
-          "open_sessions": {
-            "name": "Lüftungen offen"
+          "covered_rate": {
+            "name": "Hinter geschlossenem Rollladen"
           },
-          "tilted_sessions": {
-            "name": "Lüftungen gekippt"
+          "sessions": {
+            "name": "Lüftungen"
           },
           "days": {
             "name": "Tage mit Lüften"
@@ -305,11 +327,15 @@
           "rate": {
             "name": "Rate"
           },
+          "windows": {
+            "name": "Fenster"
+          },
           "opening": {
             "name": "Öffnung",
             "state": {
               "open": "Offen",
               "tilted": "Gekippt",
+              "covered": "Hinter geschlossenem Rollladen",
               "unknown": "Unbekannt"
             }
           }
@@ -359,7 +385,7 @@
     },
     "relearn_from_history": {
       "name": "Aus Verlauf neu lernen",
-      "description": "Ersetzt das Gelernte durch das, was der Verlauf des Recorders der letzten zehn Tage hergibt. Läuft von selbst, wenn ein Raum hinzukommt.",
+      "description": "Ersetzt das Gelernte durch das, was der Verlauf des Recorders der letzten zehn Tage hergibt. Ein Raum, dessen Verlauf kein zählendes Lüften enthält, behält, was er weiß. Läuft von selbst, wenn ein Raum hinzukommt.",
       "fields": {
         "device_id": {
           "name": "Räume",
@@ -377,6 +403,9 @@
     },
     "not_a_room": {
       "message": "{device} ist kein Raum von Ventilation Pro."
+    },
+    "no_recorder": {
+      "message": "Es gibt keinen Verlauf zum Lernen: Die Recorder-Integration ist nicht geladen."
     }
   }
 }

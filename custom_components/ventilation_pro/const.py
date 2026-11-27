@@ -12,10 +12,12 @@ SUBENTRY_ROOM: Final = "room"
 STORAGE_KEY: Final = DOMAIN
 # Major: breaking shape changes; minor: additive ones. Both migrate in store.py.
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 1
-# What a room learned changes rarely and an open session only matters after a restart, so the
-# store is written at most this often.
+STORAGE_MINOR_VERSION: Final = 2
+# The store is written this long after something a room keeps has changed – what it learned, a
+# session that started or ended – and no more often.
 SAVE_DELAY_SECONDS: Final = 30
+# New samples of a running session only matter after a crash, so they can wait this long.
+SAVE_DELAY_SAMPLES_SECONDS: Final = 300
 
 # House settings (config entry options)
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
@@ -53,9 +55,11 @@ CONF_HUMIDITY: Final = "humidity"
 CONF_CONTACTS: Final = "contacts"  # [{"entity": entity id, "door": bool}]
 CONF_ENTITY: Final = "entity"
 CONF_DOOR: Final = "door"
+CONF_COVER: Final = "cover"
 CONF_POSITION_CONTACT: Final = "position_contact"
 CONF_ROOM_TEMPERATURE: Final = "room_temperature"
 CONF_GLASS_FACTOR: Final = "glass_factor"
+CONF_GLASS_FACTOR_COVERED: Final = "glass_factor_covered"
 
 DEFAULT_GLASS_FACTOR: Final = 0.7
 

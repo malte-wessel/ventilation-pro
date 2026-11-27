@@ -29,6 +29,7 @@ The definition of done is a green `scripts/check.sh` plus a line in `CHANGELOG.m
 | `sensor.py`, `binary_sensor.py`, `entity.py` | Entities; they only read the controller. |
 | `services.py` | The actions on what rooms learned. |
 | `issues.py` | Repair issues for entities a room or the house uses that are gone. |
+| `diagnostics.py` | The diagnostics download: settings, stored state and last evaluation per room. |
 
 The rule of thumb: **behaviour goes into the engine**, the Home Assistant side only feeds it and
 publishes its results. Engine tests run without Home Assistant and are fast; they are the place
@@ -44,7 +45,8 @@ for every new rule.
 | `tests/python/test_history.py` | Learning from a real recorder. |
 | `tests/python/test_services.py` | The actions. |
 | `tests/python/test_issues.py` | Repair issues for sources that are gone, and that unavailable or late ones are not. |
-| `tests/python/test_store.py`, `tests/fixtures/storage/` | Stored rooms load into the current shape. |
+| `tests/python/test_store.py`, `tests/fixtures/storage/` | Stored rooms load into the current shape; older versions migrate. |
+| `tests/python/test_diagnostics.py` | The diagnostics download. |
 | `tests/python/test_lifecycle.py` | Removing a room or the integration leaves nothing behind; learning and a running airing survive a restart; a newer store is refused. |
 
 Tests set sensor states by hand (`tests/python/conftest.py`: `set_air`, `set_outdoor`,
@@ -68,8 +70,8 @@ try the setup in the UI (after `scripts/ha.sh reset` for a fresh start).
 The **Dev House** (`test/ha/custom_components/dev_house`, mounted only into the dev instance) is a
 fictional house to try the integration without hardware: seven rooms with battery sensors that
 lag behind the air and report temperature and humidity at different moments, window and door
-contacts, a bathroom window handle that knows *tilted*, a front door people walk through, and an
-outdoor station. Its model of the air has an exchange rate per opening (open, tilted, two windows
+contacts, shutters in front of some windows, a bathroom window handle that knows *tilted*, a
+front door people walk through, and an outdoor station. Its model of the air has an exchange rate per opening (open, tilted, two windows
 as a draught), a reservoir that gives moisture back after an airing, moisture sources, and a
 temperature that falls while a window is open. Some rooms start humid enough to be due.
 
@@ -78,6 +80,7 @@ Actions of the Dev House (Developer tools → Actions):
 | Action | Simulates |
 | --- | --- |
 | `dev_house.set_window` | Close, tilt or open contacts; without a position they toggle (the dashboard tiles do that on tap). |
+| `dev_house.set_cover` | Move a shutter (0 closed, 100 open); the cover entities also take the usual cover actions. |
 | `dev_house.set_outdoor` | Change the outdoor temperature and humidity. |
 | `dev_house.add_moisture` | A shower or cooking: water into a room's air at once. |
 | `dev_house.drop_sensor` | Sensors unavailable for a while. |

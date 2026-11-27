@@ -11,6 +11,9 @@ from . import VentilationConfigEntry
 from .controller import RoomController
 from .entity import RoomEntity
 
+# The entities only read their room, which pushes; nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

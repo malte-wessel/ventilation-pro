@@ -29,7 +29,8 @@ esac
 if ! docker info >/dev/null 2>&1; then echo "Docker is not running." >&2; exit 2; fi
 docker stop -t 60 "$NAME" >/dev/null 2>&1 || true  # graceful: HA saves registries and stores
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" -p "$HA_PORT":8123 -e TZ=Europe/Berlin \
+# Published on this machine only: the instance has a well-known password.
+docker run -d --name "$NAME" -p "127.0.0.1:$HA_PORT":8123 -e TZ=Europe/Berlin \
   -v "$VOLUME":/config \
   -v "$PWD/custom_components/ventilation_pro":/config/custom_components/ventilation_pro \
   -v "$PWD/test/ha/custom_components/dev_house":/config/custom_components/dev_house \
