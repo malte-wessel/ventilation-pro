@@ -37,9 +37,8 @@ The room needed no airing when the window opened: it would not have been `due` w
 closed. The state is `open` then, as in mild weather. A countdown starts if the room turns humid
 while the window is open.
 
-The humidity sensor may read above the trigger all the same: next to an open window a sensor
-cools, and the same water reads as a higher relative humidity. While a window is open the room
-goes by what its air would read at the temperature from before.
+A sensor right next to an open window can start one all the same: it cools, and the same water
+then reads as a higher relative humidity.
 
 ## It says "close" after three minutes
 

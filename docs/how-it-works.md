@@ -90,14 +90,6 @@ is counted from the wettest air since. A single humid reading does not make an a
 next report shows no reason any more, the window is just open again. Otherwise, once a session
 has been an airing it stays one: it ends with `close`, not by dropping back to `open`.
 
-### The room is judged as if it were still warm
-
-A sensor near an open window cools within minutes. The same water then reads as a higher
-relative humidity, and a thermostat under the window makes the pane look colder than it is. So
-while a window is open, the room is judged as its air would read at the temperature from before
-the window opened: for whether it is humid, for the condensation risk, and for the target. The
-room's humidity and dew point sensors keep showing what is measured.
-
 ### After closing
 
 For 30 minutes after an airing the room does not ask for the next one, even if it is still humid.

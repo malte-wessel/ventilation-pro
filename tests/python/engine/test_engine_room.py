@@ -495,38 +495,42 @@ def test_a_late_airing_aims_for_the_warm_room_too() -> None:
     assert late.target == pytest.approx(reference.target)
 
 
-def test_a_sensor_cooled_by_the_open_window_does_not_make_the_room_humid() -> None:
-    # 57 % at 21 °C; next to the open window the sensor falls to 18 °C and reads 68 % of the
-    # very same water. The room is no wetter, and will read 57 % again when it is warm.
-    room = Room()
-    opened = room.at(0, rh=57.0, window=True)
-    water = opened.climate.excess
-    cooled = room.at(5, excess=water, temperature=18.0, window=True)
-    assert cooled.climate.humidity > 65
-    assert cooled.state is State.OPEN
-    assert cooled.reason is Reason.NONE
-    assert cooled.severity is Severity.OK
-    # with the window closed that reading would be the room's humidity, and it would be due
-    assert Room().at(5, excess=water, temperature=18.0).state is State.DUE
-
-
-def test_a_thermostat_cooled_by_the_open_window_does_not_fog_the_pane() -> None:
-    # The pane is estimated from the room's temperature. A thermostat under the open window
-    # reads 15 °C after a few minutes; the room behind it has not cooled to that.
+def test_a_window_left_open_for_hours_is_judged_by_what_is_measured() -> None:
+    # A tilted window through a winter night: the room itself cools, and with it the pane.
     room = Room(RoomConfig(glass_factor=0.55))
-    opened = room.at(0, rh=44.0, outdoor=-5.0, room_temperature=21.0, window=True)
-    assert opened.condensation == 0
-    cooled = room.at(5, rh=44.0, outdoor=-5.0, room_temperature=15.0, window=True)
-    assert cooled.condensation == 0
-    assert cooled.glass_temperature == pytest.approx(opened.glass_temperature)
-    assert cooled.state is State.OPEN
-    # closed, a room that cold really would have a pane that cold
-    assert (
-        Room(RoomConfig(glass_factor=0.55))
-        .at(5, rh=44.0, outdoor=-5.0, room_temperature=15.0)
-        .condensation
-        > 0
-    )
+    room.at(0, rh=50.0, temperature=20.0, window=True)
+    morning = room.at(480, rh=74.0, temperature=15.0, window=True)
+    assert morning.condensation == 3
+    assert morning.severity is Severity.HIGH
+    assert morning.glass_temperature == pytest.approx(0.55 * 15.0)
+    # and a summer day on which the room warms up with its window open is not humid for that
+    room = Room()
+    room.at(0, rh=55.0, temperature=20.0, outdoor=18.0, window=True)
+    noon = room.at(300, rh=55.0, temperature=26.0, outdoor=24.0, window=True)
+    assert noon.severity is Severity.OK
+
+
+def test_a_migrated_dry_session_never_aims_above_its_target() -> None:
+    # A session carried over from the version that counted down for every window.
+    room = Room()
+    room.at(0, rh=40.0, window=True)
+    session = room.session()
+    assert session is not None
+    session.needed_at, session.settled = session.opened_at, True
+    result = room.at(1, rh=40.0, window=True)
+    assert result.target is not None
+    assert result.target <= absolute_humidity(21.0, 55.0) + 1e-9
+
+
+def test_a_shower_after_an_undone_stray_reading_is_a_full_airing() -> None:
+    room = Room()
+    room.at(0, rh=45.0, window=True)
+    room.at(31, rh=60.5, window=True)
+    assert room.at(40, rh=60.5, window=True, stale=True).state is State.CLOSE
+    assert room.at(45, rh=45.0, window=True).state is State.OPEN
+    shower = room.at(60, rh=70.0, window=True)
+    assert shower.state is State.AIRING
+    assert shower.remaining_minutes == 8
 
 
 def test_after_a_shower_with_the_window_open_the_opening_is_judged_from_the_wet_air() -> None:

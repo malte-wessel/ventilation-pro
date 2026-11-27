@@ -204,22 +204,10 @@ def _glass(config: RoomConfig, inputs: Inputs, room_temperature: float, outdoor:
     return glass_temperature(outdoor, room_temperature, factor)
 
 
-def _assess(
-    config: RoomConfig, state: RoomState, inputs: Inputs, climate: Climate, before: Climate | None
-) -> _Air:
-    """Judge the air, and remember on which side of each threshold the room is.
-
-    While a window is open, `before` is the air from before it opened, and the room is judged
-    as its air would read at that temperature. A sensor under an open window cools within
-    minutes: the same water then reads as a higher relative humidity, and the pane estimated
-    from the room's temperature gets colder, without the room being any wetter or its walls any
-    colder. Once the window is closed the room warms up again and reads as judged here.
-    """
+def _assess(config: RoomConfig, state: RoomState, inputs: Inputs, climate: Climate) -> _Air:
+    """Judge the air, and remember on which side of each threshold the room is."""
     house = config.house
     humidity, temperature = climate.humidity, climate.temperature
-    if before is not None:
-        warm = climate.absolute_humidity / before.absolute_humidity * before.humidity
-        humidity, temperature = min(warm, 100.0), before.temperature
     glass = _glass(config, inputs, temperature, climate.outdoor_temperature)
     above_glass = climate.dew_point - glass
     state.humid = _hold(
@@ -328,7 +316,8 @@ def _opened(
     start = session.start or climate
     wettest = session.peak.excess if session.peak else climate.excess
     limit = limit_minutes(house, learned, start.temperature, climate.outdoor_temperature)
-    end = end_excess(config, learned, climate, start, air.glass, wettest=wettest)
+    glass = _glass(config, air.inputs, start.temperature, climate.outdoor_temperature)
+    end = end_excess(config, learned, climate, start, glass, wettest=wettest)
     # Counted from when the airing had a point: a room that turns humid with its window already
     # open (a shower) gets its minutes from then, not a "close" at once.
     elapsed = (now - session.needed_at).total_seconds() / 60
@@ -399,10 +388,10 @@ def evaluate(
     Updates what `state` holds across thresholds (humid, at risk of condensation, mild weather)
     and what the running session knows about being an airing.
     """
+    air = _assess(config, state, inputs, climate)
     session = state.session
     if session is None or session.stretch_at is None:
-        return _closed(config, state, _assess(config, state, inputs, climate, None), now)
-    air = _assess(config, state, inputs, climate, session.start)
+        return _closed(config, state, air, now)
     # Also for doors that do not show yet: their minutes count from the opening.
     _note_need(session, air, now)
     if not session.shows(now):  # a door that just opened still counts as closed
