@@ -387,11 +387,72 @@ def test_a_room_that_turns_humid_with_the_window_open_gets_its_minutes_from_then
     humid = room.at(21, rh=66.0, window=True)
     assert humid.state is State.AIRING
     assert humid.remaining_minutes == 8  # the whole limit at 0 °C
+    assert humid.waiting_for is WaitingFor.LIMIT
     assert room.at(25, rh=64.0, window=True).remaining_minutes == 4
     done = room.at(29, rh=63.0, window=True)
     assert done.state is State.CLOSE
     # and once it was an airing it stays one: no dropping back to "open" as the room dries
     assert room.at(30, rh=50.0, window=True).state is State.CLOSE
+
+
+def test_a_room_that_turned_humid_with_the_window_open_aims_as_low_as_any_other() -> None:
+    # The target comes from the humid air, not from the dry air the window was opened in:
+    # the room must not be told to close while it is still humid.
+    opened_after = Room(state=RoomState(learned(open=Cluster(0.2, 3))))
+    opened_after.at(20, rh=70.0)
+    reference = opened_after.at(21, rh=70.0, window=True)
+
+    room = Room(state=RoomState(learned(open=Cluster(0.2, 3))))
+    room.at(0, rh=40.0, window=True)
+    room.at(20, rh=62.0, window=True)  # the shower starts …
+    shower = room.at(21, rh=70.0, window=True)  # … and the room gets wetter still
+    assert shower.state is State.AIRING
+    assert shower.waiting_for is WaitingFor.TARGET
+    assert shower.target == pytest.approx(reference.target)
+    assert shower.target is not None
+    assert shower.target < absolute_humidity(21.0, 55.0)
+    # still humid three minutes on: not "close"
+    assert room.at(24, rh=64.0, window=True).state is State.AIRING
+    assert room.at(25, rh=58.0, window=True).state is State.AIRING
+    assert room.at(26, rh=50.0, window=True).state is State.AIRING  # below 55 %: the rebound
+    assert room.at(27, rh=47.0, window=True).state is State.CLOSE
+
+
+def test_a_single_humid_reading_does_not_turn_an_open_window_into_an_airing() -> None:
+    room = Room()
+    assert room.at(0, rh=45.0, window=True).state is State.OPEN
+    assert room.at(30, rh=45.0, window=True).state is State.OPEN
+    assert room.at(31, rh=60.5, window=True).state is State.AIRING  # one stray reading
+    states = {room.at(m, rh=45.0, window=True).state for m in (32.0, 35.0, 60.0, 120.0)}
+    assert states == {State.OPEN}
+    # a room that was due when its window opened keeps its airing however fast it dries
+    room = Room()
+    assert room.at(0, rh=61.0, window=True).state is State.AIRING
+    assert room.at(1, rh=45.0, window=True).state is State.AIRING
+    assert room.at(3, rh=45.0, window=True).state is State.CLOSE
+
+
+def test_after_a_shower_with_the_window_open_the_opening_is_judged_from_the_wet_air() -> None:
+    known = learned(open=Cluster(0.2, 3), tilted=Cluster(0.03, 2))
+    room = Room(state=RoomState(known))
+    room.at(0, rh=45.0, outdoor=5.0, window=True)
+    for minute in range(1, 20):
+        room.at(float(minute), rh=45.0, outdoor=5.0, window=True)
+    room.at(20, rh=75.0, outdoor=5.0, window=True)
+    assert room.at(21, rh=68.0, outdoor=5.0, window=True).opening is Opening.UNKNOWN
+    # three minutes after the peak, drying fast: wide open – not "tilted" because the air is
+    # wetter than when the window was opened
+    assert room.at(23, rh=60.0, outdoor=5.0, window=True).opening is Opening.OPEN
+
+
+def test_a_room_that_turns_humid_between_closing_and_reopening_counts_from_the_reopening() -> None:
+    room = Room()
+    room.at(0, rh=45.0, window=True)
+    room.at(5, rh=45.0)  # closed; the session is not over for two more minutes
+    assert room.at(5.5, rh=63.0).state is State.IDLE  # humid now, but it was just aired
+    reopened = room.at(6.5, rh=63.0, window=True)
+    assert reopened.state is State.AIRING
+    assert reopened.remaining_minutes == 8
 
 
 def test_a_room_in_its_pause_after_an_airing_still_counts_down_when_opened_again() -> None:
@@ -449,8 +510,9 @@ def test_a_room_without_values_when_the_window_opened_uses_the_current_air() -> 
     assert step(room.config, room.state, opened, at(0)) is None
     result = room.at(1, excess=7.3, window=True)
     assert result.state is State.AIRING
+    assert result.remaining_minutes == 8  # counted from the first air it saw
     assert result.opening is Opening.UNKNOWN
-    assert room.at(4, excess=7.0, window=True).opening is Opening.UNKNOWN
+    assert room.at(4, excess=7.0, window=True).opening is Opening.OPEN  # and judged from it
 
 
 # --- after closing ----------------------------------------------------------------------------

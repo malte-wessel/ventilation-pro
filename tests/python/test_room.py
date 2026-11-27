@@ -30,6 +30,7 @@ from tests.python.conftest import (
     set_contact,
     set_outdoor,
 )
+from tests.python.test_lifecycle import store_of, stored_room
 
 ROOM = "sensor.kitchen_ventilation"
 RISK = "binary_sensor.kitchen_ventilation_condensation_risk"
@@ -272,7 +273,7 @@ async def test_sources_that_do_not_exist_are_no_values(
     assert state(hass, ROOM).state == "unavailable"
 
 
-async def test_a_quiet_room_keeps_its_state_but_stale_values_do_not_end_an_airing(
+async def test_a_quiet_room_keeps_its_state(
     hass: HomeAssistant, setup_house: Setup, freezer: FrozenDateTimeFactory
 ) -> None:
     await setup_house()
@@ -281,14 +282,32 @@ async def test_a_quiet_room_keeps_its_state_but_stale_values_do_not_end_an_airin
     await advance(hass, freezer, 3 * 3600)  # no report for hours
     assert state(hass, ROOM).state == "due"
 
-    # The kitchen is aired. Its values are hours old, so nothing says how dry it has become:
-    # only the limit ends the airing.
+
+async def test_values_that_went_stale_no_longer_say_when_the_room_will_be_dry(
+    hass: HomeAssistant,
+    setup_house: Setup,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    # A room that has learned a fast rate, on a day with a long limit (12 °C: 20 minutes).
+    entry = house_entry({"Kitchen": KITCHEN})
+    hass_storage[DOMAIN] = store_of({room_id(entry, "Kitchen"): stored_room()})
+    await setup_house(entry)
+    set_outdoor(hass, 12.0, 60.0)
+    set_air(hass, "kitchen", humidity=60.5)
     set_contact(hass, KITCHEN_WINDOW, is_open=True)
     await hass.async_block_till_done()
-    await advance(hass, freezer, 6 * 60)
-    kitchen = state(hass, ROOM)
-    assert kitchen.state == "airing"
-    assert kitchen.attributes["waiting_for"] == "limit"
+    opened = state(hass, ROOM)
+    assert opened.attributes["waiting_for"] == "target"  # dry in eight minutes, by its rate
+    assert opened.attributes["remaining_minutes"] == 8
+    # Then the sensors say nothing for more than ten minutes. Their last word does not show
+    # how dry the room has become, so it no longer predicts "eight minutes" from it: only the
+    # limit is left to wait for.
+    await advance(hass, freezer, 10 * 60 + 30)
+    silent = state(hass, ROOM)
+    assert silent.state == "airing"
+    assert silent.attributes["waiting_for"] == "limit"
+    assert silent.attributes["remaining_minutes"] == 10
 
 
 # --- room temperature and several sensors -------------------------------------------------------

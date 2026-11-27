@@ -190,6 +190,7 @@ def _session_to_dict(session: Session) -> dict[str, Any]:
         "position": str(session.position),
         "mixed": session.mixed,
         "needed_at": _iso(session.needed_at),
+        "aim": _climate_to_dict(session.aim) if session.aim else None,
         "done_at": _iso(session.done_at),
         "count": session.count,
         "covered": session.covered,
@@ -214,6 +215,7 @@ def _session_from_dict(data: dict[str, Any]) -> Session:
         position=Opening(data["position"]),
         mixed=data["mixed"],
         needed_at=_dt(data["needed_at"]),
+        aim=_climate_from_dict(data["aim"]) if data["aim"] else None,
         done_at=_dt(data["done_at"]),
         count=data["count"],
         covered=data["covered"],
@@ -316,9 +318,11 @@ def _migrate_room(room: dict[str, Any], minor: int) -> None:
         room["openings"] = {}
         room["closed_covers"] = []
     if minor < 3 and room.get("session"):
-        # 1.3: a session knows since when its room needed airing. Before, every open window
-        # counted down: a session that is running during the update keeps doing so.
+        # 1.3: a session knows since when its room needed airing, and relative to which air it
+        # aims. Before, every open window counted down, aiming relative to the air at the
+        # opening: a session that is running during the update keeps doing so.
         room["session"]["needed_at"] = room["session"]["opened_at"]
+        room["session"]["aim"] = room["session"]["start"]
 
 
 class _Storage(Store[StoreData]):

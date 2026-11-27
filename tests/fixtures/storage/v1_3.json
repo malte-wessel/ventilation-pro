@@ -91,7 +91,17 @@
           ],
           "mild": false,
           "interrupted": false,
-          "needed_at": "2026-01-10T08:04:00+00:00"
+          "needed_at": "2026-01-10T08:04:00+00:00",
+          "aim": {
+            "at": "2026-01-10T08:05:00+00:00",
+            "temperature": 20.4,
+            "humidity": 71.0,
+            "absolute_humidity": 12.6,
+            "dew_point": 15.0,
+            "outdoor_temperature": 0.0,
+            "outdoor_absolute_humidity": 3.9,
+            "fresh": true
+          }
         },
         "rebound": {
           "closed_at": "2026-01-09T07:35:00+00:00",

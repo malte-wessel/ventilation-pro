@@ -81,7 +81,8 @@ actions:
         {{ state_attr('sensor.kitchen_ventilation', 'minutes') }} minutes with the window wide open.
 ```
 
-And one for the window you forgot:
+And one for when the airing is done (a window opened in a room that needed no airing never
+reaches `close`; a reminder for those is a matter for your heating):
 
 ```yaml
 alias: Close the kitchen window

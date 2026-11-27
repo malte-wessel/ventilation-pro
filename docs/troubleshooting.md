@@ -39,9 +39,8 @@ while the window is open.
 
 ## It says "close" after three minutes
 
-The room was due, but had already reached its target when the window opened, or it became so dry
-during the airing that the outdoor air has nothing more to take. Three minutes is the shortest
-airing.
+The room reached its target within those minutes, or became so dry that the outdoor air has
+nothing more to take. Three minutes is the shortest airing.
 
 ## Airings end earlier than the table in the house settings says
 

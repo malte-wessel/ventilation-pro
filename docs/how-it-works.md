@@ -47,9 +47,10 @@ and `high` from 70 % or with the dew point 2 K above the pane.
 ## While a window is open
 
 A window opened in a room that needs no airing is simply `open`: no countdown, no `close`. That
-is every room that would not be `due` with its windows closed – dry enough, or the outdoor air
-too wet to help. The integration then has nothing to say about that window; reminding you of a
-window left open in winter is a matter for whatever controls your heating.
+is every room that would not be `due` with its windows closed – dry enough, or humid but with
+outdoor air too wet to help. The integration then has nothing to say about that window: not
+when the room is dry, and not when the open window makes a humid room no drier. Reminding you
+of a window left open in winter is a matter for whatever controls your heating.
 
 If the room had a reason to be aired – it was due, or it is in the half hour after an airing and
 still humid – and it is below the *no countdown* temperature (15 °C outdoors), the open window
@@ -65,7 +66,7 @@ What ends an airing is in `waiting_for`:
 - **`target`** – the room is dry enough: its highest relative humidity would read the target
   (55 %), and its dew point lies 1 K below the pane.
 
-  Both are taken from the air **as it was when the window opened, where it was measured**. The
+  Both are taken from the air **as it was when the airing began, where it was measured**. The
   air cools while airing and warms up again afterwards; and a sensor on a cold wall reads a
   higher relative humidity than the same air does in the middle of the room, so the target is
   set for that sensor, not for the room's temperature. Part of the removed moisture comes back
@@ -76,7 +77,7 @@ What ends an airing is in `waiting_for`:
   it does not lose more than the tolerated 1.5 K – to half the table's value at most, and it
   never lengthens it. The limit also applies when the target cannot be reached because the
   outdoor air is too humid for it, as long as the outdoor air is still the drier one.
-- **`min_time`** – an airing is never shorter than 3 minutes, even if the room was dry.
+- **`min_time`** – an airing is never shorter than 3 minutes, even if the room is dry sooner.
 
 If the outdoor air holds as much water as the room's, or more, there is nothing to gain: the
 room says `close` after the three minutes, whatever the limit.
@@ -84,8 +85,10 @@ room says `close` after the three minutes, whatever the limit.
 From 15 °C outdoors an open window is `open` as well, whatever the room's air.
 
 A room that turns humid while its window is already open – a shower with the bathroom window
-open – becomes an airing at that moment, and its minutes count from then. Once a session has
-been an airing it stays one: it ends with `close`, not by dropping back to `open`.
+open – becomes an airing at that moment. Its minutes count from then, and it aims relative to
+the humid air, not to the dry air the window was opened in. A single humid reading that is gone
+again within three minutes does not make an airing. Otherwise, once a session has been an airing
+it stays one: it ends with `close`, not by dropping back to `open`.
 
 ### After closing
 

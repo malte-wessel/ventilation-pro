@@ -240,6 +240,9 @@ class Session:
     # if it was due then, later if it became humid with the window open, None if it never has.
     # Without one an open window is just open – no countdown, no "close".
     needed_at: datetime | None = None
+    # The wettest air since then: what the airing has to bring down, and aims relative to. For a
+    # room that was due when its window opened this is the air at the opening.
+    aim: Climate | None = None
     done_at: datetime | None = None  # when the room first said "close"; it stays with that
     count: int = 1  # how many windows are open right now …
     covered: bool = False  # … and whether every one of them sits behind a closed cover

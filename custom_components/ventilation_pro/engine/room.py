@@ -6,7 +6,7 @@ from datetime import datetime
 from math import ceil, floor, log
 from typing import NamedTuple
 
-from .learn import classify, cluster_rate, rate_at, reference_rate
+from .learn import MAX_RISE, classify, cluster_rate, rate_at, reference_rate
 from .model import (
     CONDENSATION_HIGH,
     DEW_BAND,
@@ -154,22 +154,21 @@ def _opening(learned: Learned, session: Session, now: datetime) -> Opening:
     """Tell how the windows are open: from contact and covers, else from how fast the air dries."""
     if session.now is not Opening.UNKNOWN:
         return session.now
-    start = session.start
+    # Measured from the wettest air of the airing: a room that turned humid with its window
+    # already open has not been drying since the window opened.
+    reference = session.aim or session.start
     latest = next((sample for sample in reversed(session.samples) if sample.fresh), None)
-    if (
-        start is None
-        or latest is None
-        or start.excess < MIN_START
-        or now - session.opened_at < MIN_AIRING
-        or latest.at - session.opened_at < OPENING_AFTER  # too early: the sensors lag
-    ):
+    if reference is None or latest is None or reference.excess < MIN_START:
         return Opening.UNKNOWN
-    if latest.excess >= start.excess:
+    since = max(reference.at, session.needed_at or session.opened_at)
+    if now - since < MIN_AIRING or latest.at - since < OPENING_AFTER:
+        return Opening.UNKNOWN  # too early: the sensors lag
+    if latest.excess >= reference.excess:
         return Opening.TILTED  # no drier after minutes: hardly any exchange
-    minutes = (latest.at - session.opened_at).total_seconds() / 60
-    observed = log(start.excess / max(latest.excess, MIN_TARGET)) / minutes
-    reference = reference_rate(observed, start.temperature - start.outdoor_temperature)
-    return classify(learned, reference, session.count)
+    minutes = (latest.at - since).total_seconds() / 60
+    observed = log(reference.excess / max(latest.excess, MIN_TARGET)) / minutes
+    delta = reference.temperature - reference.outdoor_temperature
+    return classify(learned, reference_rate(observed, delta), session.count)
 
 
 class _Air(NamedTuple):
@@ -303,9 +302,9 @@ def _opened(
     if session.mild or session.needed_at is None:
         # Mild outdoors, or a window opened in a room that needed no airing: it is just open.
         return _result(air, State.OPEN, opening=opening)
-    # The target and the limit refer to the room as it was when the window opened: the air cools
-    # while airing and warms up again afterwards.
-    start = session.start or climate
+    # The target and the limit refer to the room as it was when the airing began – the wettest
+    # air since: the air cools while airing and warms up again afterwards.
+    start = session.aim or climate
     limit = limit_minutes(house, learned, start.temperature, climate.outdoor_temperature)
     glass = _glass(config, air.inputs, start.temperature, climate.outdoor_temperature)
     end = end_excess(config, learned, climate, start, glass)
@@ -346,6 +345,25 @@ def _opened(
     )
 
 
+def _note_need(session: Session, air: _Air, now: datetime) -> None:
+    """Keep track of whether the open window is an airing, since when, and of which air."""
+    if air.reason is not Reason.NONE:
+        if session.needed_at is None:
+            session.needed_at = now
+            session.aim = air.climate
+    elif (
+        session.needed_at is not None
+        and session.needed_at > session.opened_at
+        and now - session.needed_at < MIN_AIRING
+    ):
+        # The window had been open for a while when the room seemed to need airing – and a
+        # moment later it does not: one stray reading, not a shower. It is just open again.
+        session.needed_at = session.aim = None
+    if session.aim is not None and air.climate.excess > session.aim.excess + MAX_RISE:
+        # Clearly wetter than it was (a shower, not a sensor's wobble): that is what has to go.
+        session.aim = air.climate
+
+
 def evaluate(
     config: RoomConfig, state: RoomState, inputs: Inputs, climate: Climate, now: datetime
 ) -> Evaluation:
@@ -356,14 +374,9 @@ def evaluate(
     """
     air = _assess(config, state, inputs, climate)
     session = state.session
-    if (
-        session is not None
-        and session.stretch_at is not None
-        and session.needed_at is None
-        and air.reason is not Reason.NONE
-    ):
-        # Noted for doors that do not show yet as well: their minutes count from the opening.
-        session.needed_at = now
+    if session is not None and session.stretch_at is not None:
+        # Also for doors that do not show yet: their minutes count from the opening.
+        _note_need(session, air, now)
     # A door that just opened still counts as closed.
     if session is None or session.stretch_at is None or not session.shows(now):
         return _closed(config, state, air, now)
